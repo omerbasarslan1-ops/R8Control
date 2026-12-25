@@ -1,7 +1,11 @@
-import UIKit
+import MobileCoreServices
 import Photos
+import UIKit
+#if canImport(UniformTypeIdentifiers)
+import UniformTypeIdentifiers
+#endif
 
-final class MainViewController: UIViewController, CameraDelegate {
+final class MainViewController: UIViewController, CameraDelegate, UIDocumentPickerDelegate, UIGestureRecognizerDelegate {
     private var camera: Camera?
     private var assists = Assists()
     private let recorder = PreviewRecorder()
@@ -11,10 +15,14 @@ final class MainViewController: UIViewController, CameraDelegate {
     private let stage = UIView()
     private let picture = UIImageView()
     private let overlay = OverlayView(frame: .zero)
+    private let focusReticle = FocusReticleView(frame: .zero)
     private let histogram = HistogramView(frame: .zero)
     private let waveform = UIImageView()
     private let status = UILabel()
+    private let recPill = RecordingPillView(frame: .zero)
     private let timeLabel = UILabel()
+    private let hudToggleButton = ActionButton("HUD") {}
+    private let focusPullBar = FocusPullBar(frame: .zero)
 
     private let tools = ButtonStrip()
     private let actions = ButtonStrip()
@@ -26,8 +34,12 @@ final class MainViewController: UIViewController, CameraDelegate {
     private var recording = false
     private var recordStart: Date?
     private var recordButton: ActionButton!
+    private var lutButton: ActionButton!
+    private var focusPullButton: ActionButton!
+    private var showFocusPull = false
     private var hidden = false
     private var squeeze: CGFloat = 1
+    private var guideRatio: CGFloat = 0
     private var zoom: CGFloat = 1
     private var pan = CGPoint.zero
     private var flipped = false
@@ -38,31 +50,72 @@ final class MainViewController: UIViewController, CameraDelegate {
     private var frames = 0
     private var fps = 0
 
+    // Focus pull A/B state
+    private var focusPos = 0
+    private var focusPointA: Int?
+    private var focusPointB: Int?
+    private var focusSpeedIndex = 1 // 0 slow, 1 med, 2 fast
+    private var focusPullTimer: Timer?
+
     override var prefersStatusBarHidden: Bool { return true }
+    override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge { return [.bottom, .top] }
 
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
+
         stage.clipsToBounds = true
+        stage.layer.cornerRadius = 12
+        stage.layer.borderColor = UIColor(red: 0.92, green: 0.14, blue: 0.16, alpha: 0.95).cgColor
+        stage.layer.borderWidth = 0
+        if #available(iOS 13.0, *) { stage.layer.cornerCurve = .continuous }
         view.addSubview(stage)
         stage.addSubview(picture)
         stage.addSubview(overlay)
+        stage.addSubview(focusReticle)
+
         waveform.contentMode = .scaleToFill
-        [histogram, waveform].forEach { $0.isHidden = true; view.addSubview($0) }
+        waveform.layer.cornerRadius = 8
+        waveform.clipsToBounds = true
+        if #available(iOS 13.0, *) { waveform.layer.cornerCurve = .continuous }
+        [histogram, waveform].forEach {
+            $0.isHidden = true
+            $0.alpha = 0
+            view.addSubview($0)
+        }
+
         [status, timeLabel].forEach {
             $0.textColor = .white
-            $0.font = UIFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
+            $0.font = UIFont.monospacedDigitSystemFont(ofSize: 12.5, weight: .semibold)
             view.addSubview($0)
         }
         timeLabel.textAlignment = .right
+        view.addSubview(recPill)
+
+        hudToggleButton.onTap = { [weak self] in self?.toggleHUD() }
+        hudToggleButton.titleLabel?.font = UIFont.systemFont(ofSize: 10.5, weight: .bold)
+        view.addSubview(hudToggleButton)
+
         tools.vertical = true
         actions.vertical = true
-        [tools, actions, settingsBar, picker].forEach { view.addSubview($0) }
+        [tools, actions, settingsBar, picker, focusPullBar].forEach { view.addSubview($0) }
         picker.isHidden = true
+        picker.alpha = 0
+        focusPullBar.isHidden = true
+        focusPullBar.alpha = 0
+        wireFocusPullBar()
         buildButtons()
 
-        stage.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(toggleHUD)))
+        // Single tap on picture = Touch AF; Double tap = toggle fullscreen HUD.
+        let doubleTap = UITapGestureRecognizer(target: self, action: #selector(toggleHUD))
+        doubleTap.numberOfTapsRequired = 2
+        let singleTap = UITapGestureRecognizer(target: self, action: #selector(tappedPicture(_:)))
+        singleTap.numberOfTapsRequired = 1
+        singleTap.require(toFail: doubleTap)
+        stage.addGestureRecognizer(doubleTap)
+        stage.addGestureRecognizer(singleTap)
         stage.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(dragged(_:))))
+
         clock = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
         use(DemoCamera())
     }
@@ -87,31 +140,55 @@ final class MainViewController: UIViewController, CameraDelegate {
     }
 
     private func buildButtons() {
+        lutButton = ActionButton("LUT\nOFF") { [weak self] in self?.presentLUTMenu() }
+
         tools.buttons = [
             ActionButton("CONNECT") { [weak self] in self?.chooseConnection() },
+            lutButton,
+            ActionButton("PRESETS") { [weak self] in self?.presentPresets() },
+            ActionButton("CARD") { [weak self] in self?.presentCardBrowser() },
             cycle("ZEBRA", [("OFF", 0), ("70%", 70), ("95%", 95), ("100%", 100)]) { [weak self] in self?.assists.zebra = $0 },
             toggle("PEAKING") { [weak self] in self?.assists.peaking.toggle(); return self?.assists.peaking ?? false },
             toggle("FALSE\nCOLOR") { [weak self] in self?.assists.falseColor.toggle(); return self?.assists.falseColor ?? false },
             toggle("WAVE\nFORM") { [weak self] in
                 guard let s = self else { return false }
-                s.assists.waveform.toggle(); s.waveform.isHidden = !s.assists.waveform; return s.assists.waveform
+                s.assists.waveform.toggle()
+                s.setAnimatedVisibility(s.waveform, visible: s.assists.waveform)
+                return s.assists.waveform
             },
             toggle("HISTO\nGRAM") { [weak self] in
                 guard let s = self else { return false }
-                s.assists.histogram.toggle(); s.histogram.isHidden = !s.assists.histogram; return s.assists.histogram
+                s.assists.histogram.toggle()
+                s.setAnimatedVisibility(s.histogram, visible: s.assists.histogram)
+                return s.assists.histogram
             },
             cycle("DESQZ", [("OFF", 1.0), ("1.33x", 1.33), ("1.5x", 1.5), ("1.6x", 1.6), ("1.8x", 1.8), ("2x", 2.0)]) { [weak self] (v: Double) in
-                self?.squeeze = CGFloat(v); self?.layoutPicture()
+                guard let self = self else { return }
+                self.squeeze = CGFloat(v)
+                UIView.animate(withDuration: 0.25, delay: 0, usingSpringWithDamping: 0.85, initialSpringVelocity: 0.4, options: [.allowUserInteraction], animations: {
+                    self.layoutPicture()
+                }, completion: nil)
             },
             cycle("GUIDE", [("OFF", 0.0), ("2.39:1", 2.39), ("2:1", 2.0), ("16:9", 16.0 / 9.0), ("4:3", 4.0 / 3.0), ("1:1", 1.0), ("9:16", 9.0 / 16.0)]) { [weak self] (v: Double) in
+                self?.guideRatio = CGFloat(v)
                 self?.overlay.ratio = CGFloat(v)
             },
             cycle("GRID", [("OFF", 0), ("3x3", 1), ("4x4", 2)]) { [weak self] in self?.overlay.grid = $0 },
             toggle("CROSS\nHAIR") { [weak self] in self?.overlay.cross.toggle(); return self?.overlay.cross ?? false },
             cycle("ZOOM", [("1x", 1.0), ("2x", 2.0), ("4x", 4.0)]) { [weak self] (v: Double) in
-                self?.zoom = CGFloat(v); self?.pan = .zero; self?.layoutPicture()
+                guard let self = self else { return }
+                self.zoom = CGFloat(v)
+                self.pan = .zero
+                UIView.animate(withDuration: 0.26, delay: 0, usingSpringWithDamping: 0.82, initialSpringVelocity: 0.5, options: [.allowUserInteraction], animations: {
+                    self.layoutPicture()
+                }, completion: nil)
             },
-            toggle("MIRROR") { [weak self] in self?.flipped.toggle(); self?.layoutPicture(); return self?.flipped ?? false },
+            toggle("MIRROR") { [weak self] in
+                guard let self = self else { return false }
+                self.flipped.toggle()
+                UIView.animate(withDuration: 0.22, animations: { self.layoutPicture() })
+                return self.flipped
+            },
             toggle("MONO") { [weak self] in self?.assists.mono.toggle(); return self?.assists.mono ?? false }
         ]
 
@@ -119,15 +196,28 @@ final class MainViewController: UIViewController, CameraDelegate {
             guard let s = self else { return }
             s.camera?.setRecording(!s.recording)
         }
-        recordButton.setTitleColor(.red, for: .normal)
+        recordButton.setTitleColor(UIColor(red: 1.0, green: 0.28, blue: 0.28, alpha: 1), for: .normal)
+
+        focusPullButton = ActionButton("PULL\nA↔B") { [weak self] in
+            guard let self = self else { return }
+            self.showFocusPull.toggle()
+            self.focusPullButton.isOn = self.showFocusPull
+            self.setAnimatedVisibility(self.focusPullBar, visible: self.showFocusPull && !self.hidden)
+            self.focusPullBar.update(current: self.focusPos, pointA: self.focusPointA, pointB: self.focusPointB, moving: self.focusPullTimer != nil)
+        }
+
         actions.buttons = [
             recordButton,
             ActionButton("PHOTO") { [weak self] in self?.camera?.takePhoto() },
-            ActionButton("AF") { [weak self] in self?.camera?.autofocus() },
-            ActionButton("◀◀ NEAR") { [weak self] in self?.camera?.focus(step: -2) },
-            ActionButton("◀ NEAR") { [weak self] in self?.camera?.focus(step: -1) },
-            ActionButton("FAR ▶") { [weak self] in self?.camera?.focus(step: 1) },
-            ActionButton("FAR ▶▶") { [weak self] in self?.camera?.focus(step: 2) },
+            ActionButton("AF") { [weak self] in
+                self?.camera?.autofocus()
+                if let s = self { s.focusReticle.show(at: CGPoint(x: s.stage.bounds.midX, y: s.stage.bounds.midY)) }
+            },
+            focusPullButton,
+            ActionButton("◀◀ NEAR") { [weak self] in self?.stepFocus(-2) },
+            ActionButton("◀ NEAR") { [weak self] in self?.stepFocus(-1) },
+            ActionButton("FAR ▶") { [weak self] in self?.stepFocus(1) },
+            ActionButton("FAR ▶▶") { [weak self] in self?.stepFocus(2) },
             toggle("PHONE\nREC") { [weak self] in self?.togglePhoneRecording() ?? false },
             ActionButton("FRAME\nGRAB") { [weak self] in self?.grab() },
             cycle("TIMELAPSE", [("OFF", 0.0), ("2s", 2.0), ("5s", 5.0), ("10s", 10.0), ("30s", 30.0)]) { [weak self] (v: Double) in
@@ -142,6 +232,28 @@ final class MainViewController: UIViewController, CameraDelegate {
             }
         ]
         rebuildSettings()
+    }
+
+    private func setAnimatedVisibility(_ target: UIView, visible: Bool) {
+        if visible {
+            target.isHidden = false
+            target.transform = CGAffineTransform(translationX: 0, y: 6)
+            UIView.animate(withDuration: 0.22, delay: 0, usingSpringWithDamping: 0.82, initialSpringVelocity: 0.5,
+                           options: [.allowUserInteraction, .beginFromCurrentState], animations: {
+                target.alpha = 1
+                target.transform = .identity
+            }, completion: nil)
+        } else {
+            UIView.animate(withDuration: 0.16, animations: {
+                target.alpha = 0
+                target.transform = CGAffineTransform(translationX: 0, y: 6)
+            }) { _ in
+                if target.alpha == 0 {
+                    target.isHidden = true
+                    target.transform = .identity
+                }
+            }
+        }
     }
 
     private func rebuildSettings() {
@@ -159,18 +271,245 @@ final class MainViewController: UIViewController, CameraDelegate {
     }
 
     private func rebuildPicker() {
-        guard let s = openSetting, let state = states[s], !state.options.isEmpty else { picker.isHidden = true; return }
-        picker.itemSize = CGSize(width: 72, height: 38)
+        guard let s = openSetting, let state = states[s], !state.options.isEmpty else {
+            setAnimatedVisibility(picker, visible: false)
+            return
+        }
+        picker.itemSize = CGSize(width: 78, height: 38)
         picker.buttons = state.options.map { option in
             let b = ActionButton(option) { [weak self] in self?.camera?.set(s, to: option) }
             b.isOn = option == state.current
             return b
         }
-        picker.isHidden = hidden
+        setAnimatedVisibility(picker, visible: !hidden)
+    }
+
+    // MARK: Focus Pull A <-> B
+    private func wireFocusPullBar() {
+        focusPullBar.onSetA = { [weak self] in
+            guard let self = self else { return }
+            self.focusPointA = self.focusPos
+            self.status.text = "Focus Point A saved (\(self.focusPos))"
+            self.focusPullBar.update(current: self.focusPos, pointA: self.focusPointA, pointB: self.focusPointB, moving: self.focusPullTimer != nil)
+        }
+        focusPullBar.onSetB = { [weak self] in
+            guard let self = self else { return }
+            self.focusPointB = self.focusPos
+            self.status.text = "Focus Point B saved (\(self.focusPos))"
+            self.focusPullBar.update(current: self.focusPos, pointA: self.focusPointA, pointB: self.focusPointB, moving: self.focusPullTimer != nil)
+        }
+        focusPullBar.onGoA = { [weak self] in
+            guard let self = self, let a = self.focusPointA else { self?.status.text = "Save Point A first"; return }
+            self.startFocusPull(to: a)
+        }
+        focusPullBar.onGoB = { [weak self] in
+            guard let self = self, let b = self.focusPointB else { self?.status.text = "Save Point B first"; return }
+            self.startFocusPull(to: b)
+        }
+        focusPullBar.onStop = { [weak self] in self?.stopFocusPull() }
+        focusPullBar.onReset = { [weak self] in
+            guard let self = self else { return }
+            self.stopFocusPull()
+            self.focusPos = 0
+            self.focusPointA = nil
+            self.focusPointB = nil
+            self.status.text = "Focus scale reset to 0"
+            self.focusPullBar.update(current: 0, pointA: nil, pointB: nil, moving: false)
+        }
+        focusPullBar.onSpeedChange = { [weak self] idx in self?.focusSpeedIndex = idx }
+    }
+
+    private func stepFocus(_ step: Int) {
+        focusPos += step
+        camera?.focus(step: step)
+        focusPullBar.update(current: focusPos, pointA: focusPointA, pointB: focusPointB, moving: focusPullTimer != nil)
+    }
+
+    private func startFocusPull(to target: Int) {
+        stopFocusPull()
+        guard target != focusPos else { status.text = "Already at target focus point"; return }
+        let stepSize: Int
+        let delay: TimeInterval
+        switch focusSpeedIndex {
+        case 0: stepSize = 1; delay = 0.24 // slow cinema pull
+        case 2: stepSize = 3; delay = 0.12 // fast rack
+        default: stepSize = 2; delay = 0.17 // medium
+        }
+        focusPullTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: true) { [weak self] _ in
+            guard let self = self else { return }
+            let diff = target - self.focusPos
+            if diff == 0 {
+                self.stopFocusPull()
+                self.status.text = "Focus pull complete (\(self.focusPos))"
+                return
+            }
+            let mag = min(abs(diff), stepSize)
+            let s = diff > 0 ? mag : -mag
+            self.stepFocus(s)
+        }
+        focusPullBar.update(current: focusPos, pointA: focusPointA, pointB: focusPointB, moving: true)
+    }
+
+    private func stopFocusPull() {
+        focusPullTimer?.invalidate()
+        focusPullTimer = nil
+        focusPullBar.update(current: focusPos, pointA: focusPointA, pointB: focusPointB, moving: false)
+    }
+
+    // MARK: LUT Loading
+    private func presentLUTMenu() {
+        LUTManager.shared.reloadList()
+        let sheet = UIAlertController(title: "C-Log3 / Preview LUT", message: "Active: \(assists.lutName) (\(Int(assists.lutIntensity * 100))%)", preferredStyle: .actionSheet)
+        for name in LUTManager.shared.availableLUTs {
+            let prefix = name == assists.lutName ? "✓ " : ""
+            sheet.addAction(UIAlertAction(title: "\(prefix)\(name)", style: .default) { [weak self] _ in
+                self?.selectLUT(name)
+            })
+        }
+        sheet.addAction(UIAlertAction(title: "Import .cube LUT…", style: .default) { [weak self] _ in
+            self?.openLUTPicker()
+        })
+        sheet.addAction(UIAlertAction(title: "LUT Intensity (\(Int(assists.lutIntensity * 100))%)…", style: .default) { [weak self] _ in
+            self?.promptLUTIntensity()
+        })
+        if LUTManager.shared.isCustomLUT(assists.lutName) {
+            sheet.addAction(UIAlertAction(title: "Delete '\(assists.lutName)'", style: .destructive) { [weak self] _ in
+                guard let self = self else { return }
+                LUTManager.shared.deleteCustomLUT(named: self.assists.lutName)
+                self.selectLUT(LUTManager.offName)
+            })
+        }
+        sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        if let pop = sheet.popoverPresentationController {
+            pop.sourceView = lutButton
+            pop.sourceRect = lutButton.bounds
+        }
+        present(sheet, animated: true)
+    }
+
+    private func selectLUT(_ name: String) {
+        assists.lutName = name
+        let short = name.count > 8 ? String(name.prefix(8)) : name
+        lutButton.setTitle("LUT\n\(short)", for: .normal)
+        lutButton.isOn = name != LUTManager.offName
+        status.text = name == LUTManager.offName ? "LUT off" : "LUT: \(name)"
+    }
+
+    private func promptLUTIntensity() {
+        let alert = UIAlertController(title: "LUT Intensity", message: "Choose strength", preferredStyle: .alert)
+        for pct in [25, 50, 75, 100] {
+            alert.addAction(UIAlertAction(title: "\(pct)%", style: .default) { [weak self] _ in
+                self?.assists.lutIntensity = Float(pct) / 100.0
+                self?.status.text = "LUT intensity: \(pct)%"
+            })
+        }
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        present(alert, animated: true)
+    }
+
+    private func openLUTPicker() {
+        let pickerVC: UIDocumentPickerViewController
+        if #available(iOS 14.0, *) {
+            var types: [UTType] = [.data]
+            if let cubeType = UTType(filenameExtension: "cube") { types.insert(cubeType, at: 0) }
+            pickerVC = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
+        } else {
+            pickerVC = UIDocumentPickerViewController(documentTypes: [String(kUTTypeData), String(kUTTypeText)], in: .import)
+        }
+        pickerVC.delegate = self
+        present(pickerVC, animated: true)
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        guard let url = urls.first else { return }
+        switch LUTManager.shared.importCube(from: url) {
+        case .success(let name):
+            selectLUT(name)
+            status.text = "Imported LUT: \(name)"
+        case .failure(let error):
+            let a = UIAlertController(title: "LUT Import Failed", message: error.localizedDescription, preferredStyle: .alert)
+            a.addAction(UIAlertAction(title: "OK", style: .default))
+            present(a, animated: true)
+        }
+    }
+
+    // MARK: Card Browser & Presets
+    private func presentCardBrowser() {
+        guard let cam = camera else { return }
+        let vc = CardBrowserViewController(camera: cam)
+        vc.modalPresentationStyle = .fullScreen
+        present(vc, animated: true)
+    }
+
+    private func presentPresets() {
+        let vc = PresetsViewController()
+        vc.onApply = { [weak self] preset in self?.applyPreset(preset) }
+        vc.onSaveCurrent = { [weak self] name, category in self?.saveCurrentPreset(name: name, category: category) }
+        if #available(iOS 13.0, *) {
+            vc.modalPresentationStyle = .pageSheet
+        }
+        present(vc, animated: true)
+    }
+
+    private func saveCurrentPreset(name: String, category: PresetCategory) {
+        var camSettings: [String: String] = [:]
+        for s in Setting.allCases {
+            if let val = states[s]?.current, val != "--" { camSettings[s.rawValue] = val }
+        }
+        let preset = CameraPreset(
+            id: UUID().uuidString,
+            name: name,
+            category: category,
+            isBuiltIn: false,
+            cameraSettings: camSettings,
+            squeeze: Double(squeeze),
+            guideRatio: Double(guideRatio),
+            grid: overlay.grid,
+            crosshair: overlay.cross,
+            zebra: assists.zebra,
+            peaking: assists.peaking,
+            falseColor: assists.falseColor,
+            mono: assists.mono,
+            histogram: assists.histogram,
+            waveform: assists.waveform,
+            lutName: assists.lutName,
+            lutIntensity: assists.lutIntensity
+        )
+        PresetStore.shared.save(preset)
+        status.text = "Saved preset: \(name)"
+    }
+
+    private func applyPreset(_ preset: CameraPreset) {
+        squeeze = CGFloat(preset.squeeze)
+        guideRatio = CGFloat(preset.guideRatio)
+        overlay.ratio = guideRatio
+        overlay.grid = preset.grid
+        overlay.cross = preset.crosshair
+        assists.zebra = preset.zebra
+        assists.peaking = preset.peaking
+        assists.falseColor = preset.falseColor
+        assists.mono = preset.mono
+        assists.histogram = preset.histogram
+        assists.waveform = preset.waveform
+        assists.lutIntensity = preset.lutIntensity
+        selectLUT(preset.lutName)
+        setAnimatedVisibility(histogram, visible: assists.histogram)
+        setAnimatedVisibility(waveform, visible: assists.waveform)
+
+        for (rawKey, val) in preset.cameraSettings {
+            if let setting = Setting(rawValue: rawKey) {
+                camera?.set(setting, to: val)
+            }
+        }
+        UIView.animate(withDuration: 0.28, delay: 0, usingSpringWithDamping: 0.85, initialSpringVelocity: 0.4, options: [.allowUserInteraction], animations: {
+            self.layoutPicture()
+        }, completion: nil)
+        status.text = "Applied: \(preset.name)"
     }
 
     // MARK: Connection
     private func use(_ next: Camera) {
+        stopFocusPull()
         camera?.disconnect()
         states = [:]
         openSetting = nil
@@ -226,13 +565,19 @@ final class MainViewController: UIViewController, CameraDelegate {
         recording = on
         recordStart = on ? Date() : nil
         recordButton.setTitle(on ? "■ STOP" : "● REC", for: .normal)
-        view.layer.borderColor = UIColor.red.cgColor
-        view.layer.borderWidth = on ? 3 : 0
+        recordButton.isOn = on
+        // Sleek rounded stage tally border (never a boxy full-screen border around the iPhone 13 notch).
+        let borderAnim = CABasicAnimation(keyPath: "borderWidth")
+        borderAnim.fromValue = stage.layer.borderWidth
+        borderAnim.toValue = on ? 2.5 : 0.0
+        borderAnim.duration = 0.22
+        stage.layer.add(borderAnim, forKey: "borderWidth")
+        stage.layer.borderWidth = on ? 2.5 : 0.0
         tick()
     }
 
     func cameraFrame(_ jpeg: Data) {
-        if processing { return }   // drop frames rather than lag behind
+        if processing { return }
         processing = true
         let a = assists
         let width = UIDevice.current.userInterfaceIdiom == .pad ? 640 : 960
@@ -278,50 +623,66 @@ final class MainViewController: UIViewController, CameraDelegate {
     private func tick() {
         fps = frames
         frames = 0
-        var text = "\(fps) fps"
+        var elapsed = 0
         if let start = recordStart {
-            let t = Int(Date().timeIntervalSince(start))
-            text = String(format: "● %02d:%02d:%02d   ", t / 3600, t / 60 % 60, t % 60) + text
+            elapsed = max(0, Int(Date().timeIntervalSince(start)))
         }
-        let level = UIDevice.current.batteryLevel
+        recPill.update(recording: recording, elapsed: elapsed)
+
+        var text = "\(fps) fps"
         UIDevice.current.isBatteryMonitoringEnabled = true
-        if level >= 0 { text += "   🔋\(Int(level * 100))%" }
+        let level = UIDevice.current.batteryLevel
+        if level >= 0 { text += "  🔋\(Int(level * 100))%" }
         timeLabel.text = text
     }
 
-    // MARK: Layout
+    // MARK: Layout (iPhone 13 safe-area friendly)
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         let area = view.bounds.inset(by: view.safeAreaInsets)
         let landscape = area.width > area.height
-        let side: CGFloat = 68
-        status.frame = CGRect(x: area.minX + 8, y: area.minY + 2, width: area.width * 0.6, height: 20)
-        timeLabel.frame = CGRect(x: area.maxX - area.width * 0.4 - 8, y: area.minY + 2, width: area.width * 0.4, height: 20)
+        let side: CGFloat = 72
+        let topBarH: CGFloat = 24
+
+        hudToggleButton.frame = CGRect(x: area.maxX - 48, y: area.minY + 1, width: 42, height: 22)
+        timeLabel.frame = CGRect(x: area.maxX - 150, y: area.minY + 2, width: 96, height: 20)
+        recPill.frame = CGRect(x: timeLabel.frame.minX - 114, y: area.minY + 1, width: 108, height: 22)
+        let statusMaxW = max(100, (recording ? recPill.frame.minX : timeLabel.frame.minX) - area.minX - 12)
+        status.frame = CGRect(x: area.minX + 8, y: area.minY + 2, width: statusMaxW, height: 20)
 
         tools.vertical = landscape
         actions.vertical = landscape
         tools.itemSize = CGSize(width: 70, height: 42)
         actions.itemSize = CGSize(width: 70, height: 46)
+
         let video: CGRect
         if landscape {
-            tools.frame = CGRect(x: area.minX + 4, y: area.minY + 24, width: side, height: area.height - 28)
-            actions.frame = CGRect(x: area.maxX - side - 4, y: area.minY + 24, width: side, height: area.height - 28)
-            settingsBar.frame = CGRect(x: area.minX + side + 10, y: area.maxY - 50, width: area.width - 2 * side - 20, height: 46)
-            video = hidden ? view.bounds
-                : CGRect(x: area.minX + side + 8, y: area.minY + 24, width: area.width - 2 * side - 16, height: area.height - 78)
+            tools.frame = CGRect(x: area.minX + 4, y: area.minY + topBarH + 4, width: side, height: area.height - topBarH - 8)
+            actions.frame = CGRect(x: area.maxX - side - 4, y: area.minY + topBarH + 4, width: side, height: area.height - topBarH - 8)
+            settingsBar.frame = CGRect(x: area.minX + side + 12, y: area.maxY - 50, width: area.width - 2 * side - 24, height: 46)
+            video = hidden ? area
+                : CGRect(x: area.minX + side + 12, y: area.minY + topBarH + 4, width: area.width - 2 * side - 24, height: area.height - topBarH - 60)
         } else {
-            let h = min(area.width * 0.8, area.height * 0.55)
-            video = hidden ? view.bounds : CGRect(x: area.minX, y: area.minY + 24, width: area.width, height: h)
-            let top = area.minY + 30 + h
-            settingsBar.frame = CGRect(x: area.minX + 4, y: top + 46, width: area.width - 8, height: 46)
-            tools.frame = CGRect(x: area.minX + 4, y: top + 98, width: area.width - 8, height: 44)
-            actions.frame = CGRect(x: area.minX + 4, y: top + 148, width: area.width - 8, height: 52)
+            let h = min(area.width * 0.72, area.height * 0.50)
+            video = hidden ? area : CGRect(x: area.minX + 6, y: area.minY + topBarH + 6, width: area.width - 12, height: h)
+            let bottomSpace = area.maxY - video.maxY
+            let rowGap: CGFloat = bottomSpace > 210 ? 10 : 6
+            let ySettings = min(area.maxY - 156, video.maxY + max(12, bottomSpace - 164))
+            settingsBar.frame = CGRect(x: area.minX + 6, y: ySettings, width: area.width - 12, height: 46)
+            tools.frame = CGRect(x: area.minX + 6, y: settingsBar.frame.maxY + rowGap, width: area.width - 12, height: 44)
+            actions.frame = CGRect(x: area.minX + 6, y: tools.frame.maxY + rowGap, width: area.width - 12, height: 50)
         }
+
         picker.frame = CGRect(x: settingsBar.frame.minX, y: settingsBar.frame.minY - 44,
                               width: settingsBar.frame.width, height: 38)
+        let pullY = picker.isHidden ? settingsBar.frame.minY - 70 : picker.frame.minY - 70
+        focusPullBar.frame = CGRect(x: settingsBar.frame.minX, y: max(video.minY + 8, pullY),
+                                    width: settingsBar.frame.width, height: 64)
+
         stage.frame = video
+        stage.layer.cornerRadius = hidden ? 0 : 12
         histogram.frame = CGRect(x: video.minX + 8, y: video.minY + 8, width: 128, height: 64)
-        waveform.frame = CGRect(x: video.maxX - 200, y: video.minY + 8, width: 192, height: 96)
+        waveform.frame = CGRect(x: video.maxX - 188, y: video.minY + 8, width: 180, height: 90)
         layoutPicture()
     }
 
@@ -342,14 +703,37 @@ final class MainViewController: UIViewController, CameraDelegate {
         overlay.center = CGPoint(x: box.midX, y: box.midY)
     }
 
+    // MARK: Gestures (Tap to Focus, Double-tap HUD, Pan zoom)
+    @objc private func tappedPicture(_ g: UITapGestureRecognizer) {
+        let ptInStage = g.location(in: stage)
+        let ptInPicture = stage.convert(ptInStage, to: picture)
+        let bounds = picture.bounds
+        guard bounds.width > 0, bounds.height > 0, bounds.contains(ptInPicture) else { return }
+        let nx = ptInPicture.x / bounds.width
+        let ny = ptInPicture.y / bounds.height
+        let clamped = CGPoint(x: max(0, min(1, nx)), y: max(0, min(1, ny)))
+        focusReticle.show(at: ptInStage)
+        camera?.autofocus(at: clamped)
+    }
+
     @objc private func toggleHUD() {
         hidden.toggle()
-        ([tools, actions, settingsBar, status, timeLabel] as [UIView]).forEach { $0.isHidden = hidden }
-        rebuildPicker()
-        view.setNeedsLayout()
+        let views: [UIView] = [tools, actions, settingsBar, status, timeLabel, hudToggleButton]
+        if !hidden { views.forEach { $0.isHidden = false } }
+        UIView.animate(withDuration: 0.24, delay: 0, usingSpringWithDamping: 0.88, initialSpringVelocity: 0.3,
+                       options: [.allowUserInteraction], animations: {
+            views.forEach { $0.alpha = self.hidden ? 0 : 1 }
+            self.view.setNeedsLayout()
+            self.view.layoutIfNeeded()
+        }) { _ in
+            if self.hidden { views.forEach { $0.isHidden = true } }
+            self.rebuildPicker()
+            self.setAnimatedVisibility(self.focusPullBar, visible: self.showFocusPull && !self.hidden)
+        }
     }
 
     @objc private func dragged(_ g: UIPanGestureRecognizer) {
+        guard zoom > 1.01 else { return }
         let t = g.translation(in: stage)
         pan.x += t.x
         pan.y += t.y
