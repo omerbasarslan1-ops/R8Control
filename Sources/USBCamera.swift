@@ -102,7 +102,7 @@ final class USBCamera: Camera {
         send(Op.remoteMode, [1])
         send(Op.eventMode, [1])
         // Ensure stills/movies default to the SD card rather than host RAM when supported.
-        setProp(captureTargetProp, 1) { _ in }
+        setProp(captureTargetProp, 1) { _, _ in }
         pollEvents()
         setProp(outputDeviceProp, 2)
         nextFrame()
