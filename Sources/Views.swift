@@ -2,20 +2,43 @@ import UIKit
 
 final class ActionButton: UIButton {
     var onTap: (() -> Void)?
-    var isOn = false { didSet { backgroundColor = isOn ? UIColor.orange : UIColor(white: 0.12, alpha: 0.8) } }
+    var isOn = false {
+        didSet {
+            UIView.animate(withDuration: 0.16, delay: 0, options: [.allowUserInteraction, .curveEaseOut], animations: {
+                self.backgroundColor = self.isOn ? UIColor(red: 1.0, green: 0.56, blue: 0.10, alpha: 0.95) : UIColor(white: 0.14, alpha: 0.85)
+                self.layer.borderColor = self.isOn ? UIColor(white: 1, alpha: 0.35).cgColor : UIColor(white: 1, alpha: 0.10).cgColor
+            }, completion: nil)
+        }
+    }
+
+    override var isHighlighted: Bool {
+        didSet {
+            UIView.animate(withDuration: 0.12, delay: 0, usingSpringWithDamping: 0.72, initialSpringVelocity: 0.8,
+                           options: [.allowUserInteraction, .beginFromCurrentState], animations: {
+                self.transform = self.isHighlighted ? CGAffineTransform(scaleX: 0.93, y: 0.93) : .identity
+                self.alpha = self.isHighlighted ? 0.82 : 1.0
+            }, completion: nil)
+        }
+    }
 
     convenience init(_ title: String, _ action: @escaping () -> Void) {
         self.init(type: .custom)
         self.onTap = action
         setTitle(title, for: .normal)
-        titleLabel?.font = UIFont.boldSystemFont(ofSize: 12)
+        setTitleColor(.white, for: .normal)
+        titleLabel?.font = UIFont.systemFont(ofSize: 11.5, weight: .bold)
         titleLabel?.numberOfLines = 2
         titleLabel?.textAlignment = .center
         titleLabel?.adjustsFontSizeToFitWidth = true
-        layer.cornerRadius = 8
-        isOn = false
+        titleLabel?.minimumScaleFactor = 0.75
+        layer.cornerRadius = 10
+        layer.borderWidth = 1
+        backgroundColor = UIColor(white: 0.14, alpha: 0.85)
+        layer.borderColor = UIColor(white: 1, alpha: 0.10).cgColor
+        if #available(iOS 13.0, *) { layer.cornerCurve = .continuous }
         addTarget(self, action: #selector(tapped), for: .touchUpInside)
     }
+
     @objc private func tapped() { onTap?() }
 }
 
@@ -23,6 +46,7 @@ final class ActionButton: UIButton {
 final class ButtonStrip: UIScrollView {
     var vertical = false
     var itemSize = CGSize(width: 74, height: 42)
+    var spacing: CGFloat = 6
     var buttons: [ActionButton] = [] {
         didSet {
             oldValue.forEach { $0.removeFromSuperview() }
@@ -30,18 +54,21 @@ final class ButtonStrip: UIScrollView {
             setNeedsLayout()
         }
     }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         showsHorizontalScrollIndicator = false
         showsVerticalScrollIndicator = false
+        alwaysBounceHorizontal = !vertical
+        alwaysBounceVertical = vertical
         var offset: CGFloat = 0
         for b in buttons {
             if vertical {
                 b.frame = CGRect(x: 0, y: offset, width: bounds.width, height: itemSize.height)
-                offset += itemSize.height + 6
+                offset += itemSize.height + spacing
             } else {
                 b.frame = CGRect(x: offset, y: 0, width: itemSize.width, height: bounds.height)
-                offset += itemSize.width + 6
+                offset += itemSize.width + spacing
             }
         }
         contentSize = vertical ? CGSize(width: bounds.width, height: offset) : CGSize(width: offset, height: bounds.height)
@@ -86,7 +113,7 @@ final class OverlayView: UIView {
             let mask = UIBezierPath(rect: bounds)
             mask.append(UIBezierPath(rect: inner))
             mask.usesEvenOddFillRule = true
-            UIColor(white: 0, alpha: 0.6).setFill()
+            UIColor(white: 0, alpha: 0.62).setFill()
             mask.fill()
         }
     }
@@ -96,17 +123,221 @@ final class HistogramView: UIView {
     var bins: [Int] = [] { didSet { setNeedsDisplay() } }
     override init(frame: CGRect) {
         super.init(frame: frame)
-        backgroundColor = UIColor(white: 0, alpha: 0.7)
+        backgroundColor = UIColor(white: 0, alpha: 0.65)
+        layer.cornerRadius = 8
+        clipsToBounds = true
+        if #available(iOS 13.0, *) { layer.cornerCurve = .continuous }
         isUserInteractionEnabled = false
     }
     required init?(coder: NSCoder) { fatalError() }
     override func draw(_ rect: CGRect) {
         guard let top = bins.max(), top > 0 else { return }
-        UIColor.white.setFill()
+        UIColor(white: 1, alpha: 0.88).setFill()
         let step = bounds.width / CGFloat(bins.count)
         for (i, v) in bins.enumerated() {
             let h = bounds.height * CGFloat(v) / CGFloat(top)
             UIRectFill(CGRect(x: CGFloat(i) * step, y: bounds.height - h, width: max(1, step - 1), height: h))
+        }
+    }
+}
+
+/// Sleek animated corner-bracket Touch AF reticle.
+final class FocusReticleView: UIView {
+    private let shape = CAShapeLayer()
+    private var hideWork: DispatchWorkItem?
+
+    override init(frame: CGRect) {
+        super.init(frame: CGRect(x: 0, y: 0, width: 68, height: 68))
+        isUserInteractionEnabled = false
+        alpha = 0
+        shape.fillColor = UIColor.clear.cgColor
+        shape.strokeColor = UIColor(red: 0.25, green: 0.92, blue: 0.50, alpha: 1.0).cgColor
+        shape.lineWidth = 2.2
+        shape.lineCap = .round
+        shape.lineJoin = .round
+        layer.addSublayer(shape)
+        buildBracketPath()
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func buildBracketPath() {
+        let w = bounds.width, h = bounds.height, c: CGFloat = 15
+        let p = UIBezierPath()
+        // Top-left
+        p.move(to: CGPoint(x: 0, y: c)); p.addLine(to: .zero); p.addLine(to: CGPoint(x: c, y: 0))
+        // Top-right
+        p.move(to: CGPoint(x: w - c, y: 0)); p.addLine(to: CGPoint(x: w, y: 0)); p.addLine(to: CGPoint(x: w, y: c))
+        // Bottom-right
+        p.move(to: CGPoint(x: w, y: h - c)); p.addLine(to: CGPoint(x: w, y: h)); p.addLine(to: CGPoint(x: w - c, y: h))
+        // Bottom-left
+        p.move(to: CGPoint(x: c, y: h)); p.addLine(to: CGPoint(x: 0, y: h)); p.addLine(to: CGPoint(x: 0, y: h - c))
+        shape.path = p.cgPath
+        shape.frame = bounds
+    }
+
+    func show(at point: CGPoint) {
+        hideWork?.cancel()
+        layer.removeAllAnimations()
+        center = point
+        alpha = 1
+        shape.strokeColor = UIColor(red: 1.0, green: 0.78, blue: 0.20, alpha: 1.0).cgColor
+        transform = CGAffineTransform(scaleX: 1.38, y: 1.38)
+        UIView.animate(withDuration: 0.26, delay: 0, usingSpringWithDamping: 0.68, initialSpringVelocity: 0.9,
+                       options: [.allowUserInteraction], animations: {
+            self.transform = .identity
+        }) { _ in
+            self.shape.strokeColor = UIColor(red: 0.25, green: 0.92, blue: 0.50, alpha: 1.0).cgColor
+        }
+        let work = DispatchWorkItem { [weak self] in
+            UIView.animate(withDuration: 0.35, animations: { self?.alpha = 0 })
+        }
+        hideWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.35, execute: work)
+    }
+}
+
+/// Notch- and rounded-corner-safe pulsing tally pill for recording state (replaces boxy screen border).
+final class RecordingPillView: UIView {
+    private let dot = UIView()
+    private let label = UILabel()
+    private var pulsing = false
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = UIColor(red: 0.85, green: 0.12, blue: 0.14, alpha: 0.92)
+        layer.cornerRadius = 11
+        if #available(iOS 13.0, *) { layer.cornerCurve = .continuous }
+        dot.backgroundColor = .white
+        dot.layer.cornerRadius = 4
+        label.font = UIFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .bold)
+        label.textColor = .white
+        label.text = "REC 00:00:00"
+        addSubview(dot)
+        addSubview(label)
+        alpha = 0
+        isUserInteractionEnabled = false
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        dot.frame = CGRect(x: 9, y: (bounds.height - 8) / 2, width: 8, height: 8)
+        label.frame = CGRect(x: 22, y: 0, width: bounds.width - 28, height: bounds.height)
+    }
+
+    func update(recording: Bool, elapsed: Int) {
+        if recording {
+            label.text = String(format: "REC %02d:%02d:%02d", elapsed / 3600, elapsed / 60 % 60, elapsed % 60)
+            if !pulsing {
+                pulsing = true
+                UIView.animate(withDuration: 0.2, animations: { self.alpha = 1 })
+                let anim = CABasicAnimation(keyPath: "opacity")
+                anim.fromValue = 1.0
+                anim.toValue = 0.25
+                anim.duration = 0.7
+                anim.autoreverses = true
+                anim.repeatCount = .infinity
+                dot.layer.add(anim, forKey: "pulse")
+            }
+        } else {
+            pulsing = false
+            dot.layer.removeAnimation(forKey: "pulse")
+            dot.alpha = 1
+            UIView.animate(withDuration: 0.2, animations: { self.alpha = 0 })
+        }
+    }
+}
+
+/// Floating A/B focus pull controller bar for smooth rack focus moves.
+final class FocusPullBar: UIView {
+    var onSetA: (() -> Void)?
+    var onSetB: (() -> Void)?
+    var onGoA: (() -> Void)?
+    var onGoB: (() -> Void)?
+    var onStop: (() -> Void)?
+    var onReset: (() -> Void)?
+    var onSpeedChange: ((Int) -> Void)?
+
+    private let btnSetA = ActionButton("SET A") {}
+    private let btnSetB = ActionButton("SET B") {}
+    private let btnGoA = ActionButton("GO A") {}
+    private let btnGoB = ActionButton("GO B") {}
+    private let btnSpeed = ActionButton("SPD\nMED") {}
+    private let btnStop = ActionButton("STOP") {}
+    private let btnReset = ActionButton("ZERO") {}
+    private let info = UILabel()
+    private let progress = UIProgressView(progressViewStyle: .bar)
+    private var speedIndex = 1 // 0 slow, 1 med, 2 fast
+    private let speeds = ["SLOW", "MED", "FAST"]
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = UIColor(white: 0.08, alpha: 0.92)
+        layer.cornerRadius = 12
+        layer.borderWidth = 1
+        layer.borderColor = UIColor(white: 1, alpha: 0.14).cgColor
+        if #available(iOS 13.0, *) { layer.cornerCurve = .continuous }
+
+        info.font = UIFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .semibold)
+        info.textColor = UIColor(white: 0.85, alpha: 1)
+        info.textAlignment = .center
+        info.text = "POS 0   A: --   B: --"
+
+        progress.trackTintColor = UIColor(white: 0.25, alpha: 1)
+        progress.progressTintColor = UIColor(red: 1.0, green: 0.56, blue: 0.10, alpha: 1)
+        progress.layer.cornerRadius = 2
+        progress.clipsToBounds = true
+
+        btnSetA.onTap = { [weak self] in self?.onSetA?() }
+        btnSetB.onTap = { [weak self] in self?.onSetB?() }
+        btnGoA.onTap = { [weak self] in self?.onGoA?() }
+        btnGoB.onTap = { [weak self] in self?.onGoB?() }
+        btnStop.onTap = { [weak self] in self?.onStop?() }
+        btnReset.onTap = { [weak self] in self?.onReset?() }
+        btnSpeed.onTap = { [weak self] in
+            guard let self = self else { return }
+            self.speedIndex = (self.speedIndex + 1) % self.speeds.count
+            self.btnSpeed.setTitle("SPD\n\(self.speeds[self.speedIndex])", for: .normal)
+            self.onSpeedChange?(self.speedIndex)
+        }
+        btnStop.setTitleColor(UIColor(red: 1.0, green: 0.35, blue: 0.35, alpha: 1), for: .normal)
+
+        [info, progress, btnSetA, btnSetB, btnGoA, btnGoB, btnSpeed, btnStop, btnReset].forEach { addSubview($0) }
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let pad: CGFloat = 8
+        let w = bounds.width - pad * 2
+        info.frame = CGRect(x: pad, y: 4, width: w, height: 14)
+        progress.frame = CGRect(x: pad, y: 20, width: w, height: 4)
+        let rowY: CGFloat = 28
+        let rowH = bounds.height - rowY - 6
+        let buttons = [btnSetA, btnGoA, btnGoB, btnSetB, btnSpeed, btnStop, btnReset]
+        let gap: CGFloat = 5
+        let bw = (w - gap * CGFloat(buttons.count - 1)) / CGFloat(buttons.count)
+        for (i, b) in buttons.enumerated() {
+            b.frame = CGRect(x: pad + CGFloat(i) * (bw + gap), y: rowY, width: bw, height: rowH)
+        }
+    }
+
+    func update(current: Int, pointA: Int?, pointB: Int?, moving: Bool) {
+        let aStr = pointA.map { "\($0)" } ?? "--"
+        let bStr = pointB.map { "\($0)" } ?? "--"
+        info.text = "POS \(current)   A: \(aStr)   B: \(bStr)" + (moving ? "   MOVING…" : "")
+        btnSetA.isOn = pointA != nil
+        btnSetB.isOn = pointB != nil
+        btnStop.isEnabled = moving
+        btnStop.alpha = moving ? 1.0 : 0.45
+        if let a = pointA, let b = pointB, a != b {
+            let frac = Float(current - a) / Float(b - a)
+            progress.setProgress(max(0, min(1, frac)), animated: true)
+        } else {
+            progress.setProgress(0, animated: false)
         }
     }
 }

@@ -7,6 +7,10 @@ struct Assists {
     var mono = false
     var histogram = false
     var waveform = false
+    var lutName: String = LUTManager.offName
+    var lutIntensity: Float = 1.0
+
+    var hasLUT: Bool { return lutName != LUTManager.offName && lutIntensity > 0.001 }
     var needsPixels: Bool { return zebra > 0 || peaking || falseColor || mono || histogram || waveform }
 }
 
@@ -18,18 +22,36 @@ struct Processed {
 
 enum Imaging {
     static func process(_ source: CGImage, _ a: Assists, maxWidth: Int) -> Processed {
-        let plain = Processed(image: source, histogram: nil, waveform: nil)
-        guard a.needsPixels else { return plain }
-        let w = min(source.width, maxWidth)
-        let h = source.height * w / source.width
-        guard w > 2, h > 2, let ctx = context(w, h), let base = ctx.data else { return plain }
-        ctx.draw(source, in: CGRect(x: 0, y: 0, width: w, height: h))
+        // Compute scopes/peaking/zebra from the camera signal, then apply the preview LUT cleanly.
+        let lumaBase = source
+        if !a.needsPixels {
+            let finalImage = a.hasLUT
+                ? LUTManager.shared.apply(lumaBase, lutName: a.lutName, intensity: a.lutIntensity)
+                : lumaBase
+            return Processed(image: finalImage, histogram: nil, waveform: nil)
+        }
+
+        let displaySource = a.hasLUT
+            ? LUTManager.shared.apply(source, lutName: a.lutName, intensity: a.lutIntensity)
+            : source
+
+        let w = min(displaySource.width, maxWidth)
+        let h = displaySource.height * w / displaySource.width
+        guard w > 2, h > 2,
+              let ctx = context(w, h), let base = ctx.data,
+              let scopeCtx = context(w, h), let scopeBase = scopeCtx.data else {
+            return Processed(image: displaySource, histogram: nil, waveform: nil)
+        }
+
+        ctx.draw(displaySource, in: CGRect(x: 0, y: 0, width: w, height: h))
+        scopeCtx.draw(lumaBase, in: CGRect(x: 0, y: 0, width: w, height: h))
         let p = base.bindMemory(to: UInt8.self, capacity: w * h * 4)
+        let sp = scopeBase.bindMemory(to: UInt8.self, capacity: w * h * 4)
 
         var luma = [UInt8](repeating: 0, count: w * h)
         for i in 0..<(w * h) {
             let o = i * 4
-            luma[i] = UInt8((Int(p[o]) * 54 + Int(p[o + 1]) * 183 + Int(p[o + 2]) * 19) >> 8)
+            luma[i] = UInt8((Int(sp[o]) * 54 + Int(sp[o + 1]) * 183 + Int(sp[o + 2]) * 19) >> 8)
         }
 
         var hist: [Int]? = nil
@@ -49,16 +71,17 @@ enum Imaging {
                 if a.falseColor {
                     paint(p, o, falseColor(v))
                 } else if a.mono {
-                    paint(p, o, (UInt8(v), UInt8(v), UInt8(v)))
+                    let dv = UInt8((Int(p[o]) * 54 + Int(p[o + 1]) * 183 + Int(p[o + 2]) * 19) >> 8)
+                    paint(p, o, (dv, dv, dv))
                 }
                 if a.zebra > 0 && v >= threshold && ((x + y) / 4) % 2 == 0 { paint(p, o, (0, 0, 0)) }
                 if a.peaking && x < w - 1 && y < h - 1 {
                     let edge = abs(v - Int(luma[i + 1])) + abs(v - Int(luma[i + w]))
-                    if edge > 40 { paint(p, o, (255, 30, 30)) }
+                    if edge > 40 { paint(p, o, (255, 45, 45)) }
                 }
             }
         }
-        return Processed(image: ctx.makeImage() ?? source, histogram: hist, waveform: wave)
+        return Processed(image: ctx.makeImage() ?? displaySource, histogram: hist, waveform: wave)
     }
 
     private static func context(_ w: Int, _ h: Int) -> CGContext? {
@@ -92,7 +115,7 @@ enum Imaging {
         for y in stride(from: 0, to: h, by: 2) {
             for x in 0..<w {
                 let col = x * ww / w
-                let row = (255 - Int(luma[y * w + x])) * (wh - 1) / 255   // bright at top
+                let row = (255 - Int(luma[y * w + x])) * (wh - 1) / 255
                 let o = (row * ww + col) * 4
                 p[o + 1] = UInt8(min(255, Int(p[o + 1]) + 60))
                 p[o + 3] = 255
