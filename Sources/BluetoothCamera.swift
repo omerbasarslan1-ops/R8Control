@@ -12,9 +12,12 @@ final class BluetoothCamera: NSObject, Camera, CBCentralManagerDelegate, CBPerip
     private var recording = false
 
     func connect() {
+        recording = false
+        delegate?.cameraRecording(false)
         delegate?.cameraStatus("Bluetooth: set camera to pair a wireless remote")
         central = CBCentralManager(delegate: self, queue: .main)
     }
+
     func disconnect() {
         central?.stopScan()
         if let p = device { central?.cancelPeripheralConnection(p) }
@@ -24,6 +27,7 @@ final class BluetoothCamera: NSObject, Camera, CBCentralManagerDelegate, CBPerip
         if central.state == .poweredOn { central.scanForPeripherals(withServices: [service], options: nil) }
         else { delegate?.cameraStatus("Turn Bluetooth on and allow access") }
     }
+
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
                         advertisementData: [String: Any], rssi RSSI: NSNumber) {
         device = peripheral
@@ -31,16 +35,20 @@ final class BluetoothCamera: NSObject, Camera, CBCentralManagerDelegate, CBPerip
         central.stopScan()
         central.connect(peripheral, options: nil)
     }
+
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         peripheral.discoverServices([service])
     }
+
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
         delegate?.cameraStatus("Bluetooth disconnected")
         controlChar = nil
     }
+
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         for s in peripheral.services ?? [] { peripheral.discoverCharacteristics([pairing, control], for: s) }
     }
+
     func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
         for c in service.characteristics ?? [] {
             if c.uuid == pairing {
@@ -58,6 +66,7 @@ final class BluetoothCamera: NSObject, Camera, CBCentralManagerDelegate, CBPerip
         p.writeValue(Data([down]), for: c, type: .withoutResponse)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { p.writeValue(Data([up]), for: c, type: .withoutResponse) }
     }
+
     func takePhoto() { press(0x8C, 0x0C) }
     func setRecording(_ on: Bool) {
         guard controlChar != nil else { delegate?.cameraStatus("Not paired yet"); return }
