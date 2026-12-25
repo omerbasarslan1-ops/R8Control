@@ -1,0 +1,20 @@
+name: R8Control
+targets:
+  R8Control:
+    type: application
+    platform: iOS
+    deploymentTarget: "12.0"
+    sources:
+      - Sources
+      - Support/LaunchScreen.storyboard
+    scheme: {}
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.omer.r8control
+        INFOPLIST_FILE: Support/Info.plist
+        SWIFT_VERSION: "5.0"
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/Bridge.h
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CLANG_ENABLE_MODULES: YES
+        CLANG_ENABLE_OBJC_ARC: YES
+        OTHER_LDFLAGS: "-weak_framework ImageCaptureCore"
