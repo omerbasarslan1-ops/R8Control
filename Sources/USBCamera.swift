@@ -59,6 +59,8 @@ final class USBCamera: Camera {
     private let captureTargetProp: UInt32 = 0xD11C
     private let outputDeviceProp: UInt32 = 0xD1B0
     private let recordProp: UInt32 = 0xD1B8
+    private let batteryProp: UInt32 = 0xD111
+    private var telemetry = CameraTelemetry()
 
     private final class Request {
         let code: UInt16
@@ -92,7 +94,8 @@ final class USBCamera: Camera {
     private var available: [Setting: [UInt32]] = [:]
     private var captureTargetCurrent: UInt32?
     private var captureTargetAvailable: [UInt32] = []
-    private var liveFrameSize = CGSize(width: 960, height: 640)
+    private var sensorSize = CGSize(width: 6000, height: 4000)
+    private var sensorSizeDetected = false
     private var lastEvent = Date.distantPast
     private var lastKeepOn = Date()
     private var lastRecordingState = false
@@ -230,6 +233,7 @@ final class USBCamera: Camera {
             // Automatic exponential backoff retry when camera reports DeviceBusy (0x2019).
             if code == PTPCode.deviceBusy {
                 self.busyStreak += 1
+                DebugLog.shared.add(String(format: "USB BUSY 0x2019 op=0x%04X retriesLeft=%d", r.code, r.retriesLeft))
                 if r.retriesLeft > 0 {
                     let attempt = r.retriesLeft
                     r.retriesLeft -= 1
@@ -293,17 +297,37 @@ final class USBCamera: Camera {
         send(Op.viewFinder, [0x0020_0000, 0, 0]) { [weak self] data, code in
             guard let self = self, self.running, !self.liveViewPaused else { return }
             var delay: TimeInterval = (code == PTPCode.deviceBusy) ? min(0.35, 0.10 + Double(self.busyStreak) * 0.05) : 0.09
+            self.parseLiveViewSegments(data)
             if let start = data.range(of: Data([0xFF, 0xD8, 0xFF])),
                let end = data.range(of: Data([0xFF, 0xD9]), options: .backwards),
                end.upperBound > start.lowerBound {
                 let jpeg = data.subdata(in: start.lowerBound..<end.upperBound)
-                if let img = UIImage(data: jpeg), let cg = img.cgImage {
-                    self.liveFrameSize = CGSize(width: cg.width, height: cg.height)
-                }
                 self.delegate?.cameraFrame(jpeg)
                 delay = 0.028
             }
             self.scheduleNextFrame(after: delay)
+        }
+    }
+
+    /// Parses Canon EOS 0x9153 live view segments to extract true sensor resolution (segment 0x0E) for accurate Touch AF.
+    private func parseLiveViewSegments(_ data: Data) {
+        var offset = 0
+        while offset + 8 <= data.count {
+            let size = Int(data.le32(offset))
+            let segType = data.le32(offset + 4)
+            if size < 8 || offset + size > data.count { break }
+            if segType == 0x0E, size >= 16 {
+                let sw = CGFloat(data.le32(offset + 8))
+                let sh = CGFloat(data.le32(offset + 12))
+                if sw >= 1000 && sh >= 600 && (sw != sensorSize.width || sh != sensorSize.height) {
+                    sensorSize = CGSize(width: sw, height: sh)
+                    if !sensorSizeDetected {
+                        sensorSizeDetected = true
+                        DebugLog.shared.add("LiveView sensorResolution (0x0E): \(Int(sw))x\(Int(sh))")
+                    }
+                }
+            }
+            offset += size
         }
     }
 
@@ -333,6 +357,24 @@ final class USBCamera: Camera {
                         }
                     } else if prop == captureTargetProp {
                         captureTargetCurrent = value
+                    } else if prop == batteryProp {
+                        let txt: String
+                        switch value {
+                        case 0: txt = "LOW"
+                        case 1: txt = "33%"
+                        case 2: txt = "66%"
+                        case 3: txt = "FULL"
+                        case 4...: txt = "\(min(100, Int(value)))%"
+                        default: txt = "--"
+                        }
+                        if telemetry.batteryLevelText != txt {
+                            telemetry.batteryLevelText = txt
+                            telemetry.batteryPercent = (value >= 4 && value <= 100) ? Int(value) : nil
+                            delegate?.cameraTelemetry(telemetry)
+                            DebugLog.shared.add("USB battery (0xD111) raw=\(value) -> \(txt)")
+                        }
+                    } else if prop == 0xD1BB {
+                        DebugLog.shared.add(String(format: "USB MovSize (0xD1BB) raw=0x%X (%u)", value, value))
                     }
                     for (s, p) in props where p == prop { current[s] = value; changed.insert(s) }
                 } else if type == 0xC18A, size >= 20 {
@@ -431,15 +473,27 @@ final class USBCamera: Camera {
     }
 
     func autofocus(at point: CGPoint) {
-        let cx = UInt32(max(0, min(1, point.x)) * liveFrameSize.width)
-        let cy = UInt32(max(0, min(1, point.y)) * liveFrameSize.height)
-        send(Op.touchAF, [1, cx, cy], highPriority: true, retries: 2) { [weak self] _, code in
+        let nx = max(0.0, min(1.0, point.x))
+        let ny = max(0.0, min(1.0, point.y))
+        let cx = UInt32(round(nx * sensorSize.width))
+        let cy = UInt32(round(ny * sensorSize.height))
+        DebugLog.shared.add(String(format: "Touch AF -> norm(%.2f, %.2f) sensor(%u, %u / %dx%d) [0x915B mode=3]",
+                                   nx, ny, cx, cy, Int(sensorSize.width), Int(sensorSize.height)))
+        send(Op.touchAF, [3, cx, cy], highPriority: true, retries: 2) { [weak self] _, code in
             guard let self = self else { return }
-            if code != PTPCode.ok && code != 0 {
-                self.delegate?.cameraStatus("Touch AF fallback (\(PTPCode.describe(code)))")
+            if code != PTPCode.ok {
+                DebugLog.shared.add("Touch AF mode=3 returned \(PTPCode.describe(code)), retrying mode=1")
+                self.send(Op.touchAF, [1, cx, cy], highPriority: true, retries: 1) { [weak self] _, code2 in
+                    if code2 != PTPCode.ok && code2 != 0 {
+                        self?.delegate?.cameraStatus("Touch AF: \(PTPCode.describe(code2))")
+                    }
+                    self?.send(Op.doAF, highPriority: true, retries: 2)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.85) { [weak self] in self?.send(Op.cancelAF, highPriority: true) }
+                }
+            } else {
+                self.send(Op.doAF, highPriority: true, retries: 2)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.85) { [weak self] in self?.send(Op.cancelAF, highPriority: true) }
             }
-            self.send(Op.doAF, highPriority: true, retries: 2)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in self?.send(Op.cancelAF, highPriority: true) }
         }
     }
 

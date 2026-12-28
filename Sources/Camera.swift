@@ -30,11 +30,23 @@ struct CardMediaItem {
     var thumbnail: UIImage?
 }
 
+struct CameraTelemetry {
+    var batteryPercent: Int?
+    var batteryLevelText: String?
+    var remainingShots: Int?
+    var overheatWarning: Bool = false
+}
+
 protocol CameraDelegate: AnyObject {
     func cameraStatus(_ text: String)
     func cameraFrame(_ jpeg: Data)
     func cameraSetting(_ setting: Setting, _ state: SettingState)
     func cameraRecording(_ on: Bool)
+    func cameraTelemetry(_ telemetry: CameraTelemetry)
+}
+
+extension CameraDelegate {
+    func cameraTelemetry(_ telemetry: CameraTelemetry) {}
 }
 
 /// All methods and callbacks run on the main queue.

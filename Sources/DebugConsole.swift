@@ -1,0 +1,110 @@
+import UIKit
+
+/// Circular in-memory debug logger for live USB PTP, Touch AF coordinates, MovSize enums, and CCAPI status codes.
+final class DebugLog {
+    static let shared = DebugLog()
+    private let lock = NSLock()
+    private var entries: [String] = []
+    private let maxEntries = 200
+    private let formatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss.SSS"
+        return f
+    }()
+
+    var onUpdate: (() -> Void)?
+
+    func add(_ message: String) {
+        let line = "[\(formatter.string(from: Date()))] \(message)"
+        lock.lock()
+        entries.append(line)
+        if entries.count > maxEntries {
+            entries.removeFirst(entries.count - maxEntries)
+        }
+        lock.unlock()
+        DispatchQueue.main.async { [weak self] in
+            self?.onUpdate?()
+        }
+    }
+
+    func allText() -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        return entries.joined(separator: "\n")
+    }
+
+    func clear() {
+        lock.lock()
+        entries.removeAll()
+        lock.unlock()
+        DispatchQueue.main.async { [weak self] in
+            self?.onUpdate?()
+        }
+    }
+}
+
+final class DebugLogViewController: UIViewController {
+    private let textView = UITextView()
+    private let header = UIView()
+    private let titleLabel = UILabel()
+    private let copyBtn = ActionButton("COPY") {}
+    private let clearBtn = ActionButton("CLEAR") {}
+    private let closeBtn = ActionButton("CLOSE") {}
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = UIColor(white: 0.06, alpha: 1)
+
+        titleLabel.text = "LIVE PTP / DEBUG LOG"
+        titleLabel.font = UIFont.systemFont(ofSize: 14, weight: .bold)
+        titleLabel.textColor = .white
+
+        copyBtn.onTap = { [weak self] in
+            UIPasteboard.general.string = DebugLog.shared.allText()
+            self?.titleLabel.text = "COPIED!"
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                self?.titleLabel.text = "LIVE PTP / DEBUG LOG"
+            }
+        }
+        clearBtn.onTap = { DebugLog.shared.clear() }
+        closeBtn.onTap = { [weak self] in self?.dismiss(animated: true) }
+
+        textView.backgroundColor = UIColor(white: 0.03, alpha: 1)
+        textView.textColor = UIColor(red: 0.55, green: 0.96, blue: 0.65, alpha: 1)
+        textView.font = UIFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        textView.isEditable = false
+        textView.alwaysBounceVertical = true
+
+        [titleLabel, copyBtn, clearBtn, closeBtn].forEach { header.addSubview($0) }
+        view.addSubview(header)
+        view.addSubview(textView)
+
+        DebugLog.shared.onUpdate = { [weak self] in self?.reload() }
+        reload()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        DebugLog.shared.onUpdate = nil
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let area = view.bounds.inset(by: view.safeAreaInsets)
+        header.frame = CGRect(x: area.minX, y: area.minY + 6, width: area.width, height: 40)
+        closeBtn.frame = CGRect(x: area.width - 72, y: 3, width: 64, height: 34)
+        clearBtn.frame = CGRect(x: closeBtn.frame.minX - 70, y: 3, width: 64, height: 34)
+        copyBtn.frame = CGRect(x: clearBtn.frame.minX - 66, y: 3, width: 60, height: 34)
+        titleLabel.frame = CGRect(x: 12, y: 0, width: max(80, copyBtn.frame.minX - 16), height: 40)
+        textView.frame = CGRect(x: area.minX + 8, y: header.frame.maxY + 6, width: area.width - 16, height: area.height - 56)
+    }
+
+    private func reload() {
+        let txt = DebugLog.shared.allText()
+        textView.text = txt.isEmpty ? "No events logged yet. Connect camera via USB or Wi-Fi and tap Touch AF / REC / settings." : txt
+        if !txt.isEmpty {
+            let range = NSRange(location: max(0, (textView.text as NSString).length - 1), length: 1)
+            textView.scrollRangeToVisible(range)
+        }
+    }
+}

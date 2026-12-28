@@ -127,6 +127,20 @@ final class WiFiCamera: Camera {
                 }
             }
         }
+        // Poll camera battery status for telemetry.
+        call("GET", "/devicestatus/battery") { [weak self] data, status in
+            guard let self = self, self.running, status == 200, let data = data,
+                  let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return }
+            let level = (json["level"] as? String) ?? ""
+            var t = CameraTelemetry()
+            if let num = Int(level.replacingOccurrences(of: "%", with: "")) {
+                t.batteryPercent = num
+                t.batteryLevelText = "\(num)%"
+            } else if !level.isEmpty {
+                t.batteryLevelText = level.uppercased()
+            }
+            self.delegate?.cameraTelemetry(t)
+        }
     }
 
     func set(_ setting: Setting, to option: String) {
@@ -177,13 +191,18 @@ final class WiFiCamera: Camera {
     }
 
     func autofocus(at point: CGPoint) {
-        let body: [String: Any] = [
-            "positionx": Int(max(0, min(1, point.x)) * 1000),
-            "positiony": Int(max(0, min(1, point.y)) * 1000)
-        ]
-        call("POST", "/shooting/control/af", ["action": "start"]) { [weak self] _, _ in
-            self?.call("PUT", "/shooting/settings/afarea", body) { _, _ in
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
+        let px = Int(round(max(0, min(1, point.x)) * 1000))
+        let py = Int(round(max(0, min(1, point.y)) * 1000))
+        let body: [String: Any] = ["positionx": px, "positiony": py]
+        DebugLog.shared.add("CCAPI Touch AF -> afarea(\(px), \(py))")
+        // Always set afarea FIRST before triggering AF start.
+        call("PUT", "/shooting/settings/afarea", body) { [weak self] _, status in
+            guard let self = self else { return }
+            if status != 200 {
+                DebugLog.shared.add("CCAPI afarea returned \(status)")
+            }
+            self.call("POST", "/shooting/control/af", ["action": "start"]) { [weak self] _, _ in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.85) { [weak self] in
                     self?.call("POST", "/shooting/control/af", ["action": "stop"])
                 }
             }

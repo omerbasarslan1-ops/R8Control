@@ -1,3 +1,4 @@
+import AVFoundation
 import MobileCoreServices
 import Photos
 import UIKit
@@ -21,6 +22,14 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     private let focusReticle = FocusReticleView(frame: .zero)
     private let histogram = HistogramView(frame: .zero)
     private let waveform = UIImageView()
+    private let vectorscopeView = UIImageView()
+    private let audioVU = AudioVUMeterView(frame: .zero)
+    private var audioVUEnabled = false
+    private var audioRecorder: AVAudioRecorder?
+    private var audioTimer: Timer?
+    private var latestTelemetry: CameraTelemetry?
+    private var trackAFWithPerson = false
+    private var lastPersonAFTime: TimeInterval = 0
     private let status = UILabel()
     private let recPill = RecordingPillView(frame: .zero)
     private let timeLabel = UILabel()
@@ -87,7 +96,11 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         waveform.layer.cornerRadius = 8
         waveform.clipsToBounds = true
         if #available(iOS 13.0, *) { waveform.layer.cornerCurve = .continuous }
-        [histogram, waveform].forEach {
+        vectorscopeView.contentMode = .scaleAspectFit
+        vectorscopeView.layer.cornerRadius = 8
+        vectorscopeView.clipsToBounds = true
+        if #available(iOS 13.0, *) { vectorscopeView.layer.cornerCurve = .continuous }
+        [histogram, waveform, vectorscopeView, audioVU].forEach {
             $0.isHidden = true
             $0.alpha = 0
             view.addSubview($0)
@@ -137,6 +150,11 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         stage.addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:))))
         wirePersonAutoCapture()
 
+        ExternalMonitor.shared.onConnectionChanged = { [weak self] connected in
+            self?.status.text = connected ? "External clean feed connected" : "External display disconnected"
+        }
+        ExternalMonitor.shared.start()
+
         clock = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
         use(DemoCamera())
     }
@@ -173,12 +191,24 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
             ActionButton("AUTO\nSET") { [weak self] in self?.presentAutoCaptureSettings() },
             cycle("ZEBRA", [("OFF", 0), ("70%", 70), ("95%", 95), ("100%", 100)]) { [weak self] in self?.assists.zebra = $0 },
             toggle("PEAKING") { [weak self] in self?.assists.peaking.toggle(); return self?.assists.peaking ?? false },
+            cycle("PEAK\nCLR", [("RED", PeakingColor.red), ("GRN", .green), ("YEL", .yellow), ("CYN", .cyan)]) { [weak self] (c: PeakingColor) in
+                self?.assists.peakingColor = c
+            },
             toggle("FALSE\nCOLOR") { [weak self] in self?.assists.falseColor.toggle(); return self?.assists.falseColor ?? false },
-            toggle("WAVE\nFORM") { [weak self] in
+            cycle("WAVE\nFORM", [("OFF", WaveformMode.off), ("LUMA", .luma), ("RGB", .rgbParade)]) { [weak self] (m: WaveformMode) in
+                guard let s = self else { return }
+                s.assists.waveformMode = m
+                s.assists.waveform = (m != .off)
+                s.setAnimatedVisibility(s.waveform, visible: m != .off)
+            },
+            toggle("VEC\nSCOPE") { [weak self] in
                 guard let s = self else { return false }
-                s.assists.waveform.toggle()
-                s.setAnimatedVisibility(s.waveform, visible: s.assists.waveform)
-                return s.assists.waveform
+                s.assists.vectorscope.toggle()
+                s.setAnimatedVisibility(s.vectorscopeView, visible: s.assists.vectorscope)
+                return s.assists.vectorscope
+            },
+            toggle("AUDIO\nVU") { [weak self] in
+                return self?.toggleAudioVU() ?? false
             },
             toggle("HISTO\nGRAM") { [weak self] in
                 guard let s = self else { return false }
@@ -526,10 +556,11 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         assists.mono = preset.mono
         assists.histogram = preset.histogram
         assists.waveform = preset.waveform
+        assists.waveformMode = preset.waveform ? .luma : .off
         assists.lutIntensity = preset.lutIntensity
         selectLUT(preset.lutName)
         setAnimatedVisibility(histogram, visible: assists.histogram)
-        setAnimatedVisibility(waveform, visible: assists.waveform)
+        setAnimatedVisibility(waveform, visible: assists.activeWaveform != .off)
 
         for (rawKey, val) in preset.cameraSettings {
             if let setting = Setting(rawValue: rawKey) {
@@ -566,6 +597,11 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         sheet.addAction(UIAlertAction(title: "Wi-Fi", style: .default) { [weak self] _ in self?.askAddress() })
         sheet.addAction(UIAlertAction(title: "Bluetooth remote", style: .default) { [weak self] _ in self?.use(BluetoothCamera()) })
         sheet.addAction(UIAlertAction(title: "Demo", style: .default) { [weak self] _ in self?.use(DemoCamera()) })
+        sheet.addAction(UIAlertAction(title: "Live Debug Log", style: .default) { [weak self] _ in
+            let vc = DebugLogViewController()
+            vc.modalPresentationStyle = .fullScreen
+            self?.present(vc, animated: true)
+        })
         sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         present(sheet, animated: true)
     }
@@ -587,6 +623,12 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
 
     // MARK: CameraDelegate
     func cameraStatus(_ text: String) { status.text = text }
+
+    func cameraTelemetry(_ telemetry: CameraTelemetry) {
+        latestTelemetry = telemetry
+        let elapsed = recordStart.map { max(0, Int(Date().timeIntervalSince($0))) } ?? 0
+        updateCleanFeedTelemetry(elapsed: elapsed)
+    }
 
     func cameraSetting(_ setting: Setting, _ state: SettingState) {
         let old = states[setting]
@@ -633,6 +675,10 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
                 self.picture.image = UIImage(cgImage: r.image)
                 if let bins = r.histogram { self.histogram.bins = bins }
                 if let wave = r.waveform { self.waveform.image = UIImage(cgImage: wave) }
+                if let vec = r.vectorscope { self.vectorscopeView.image = UIImage(cgImage: vec) }
+                if ExternalMonitor.shared.isConnected {
+                    ExternalMonitor.shared.updateFrame(UIImage(cgImage: r.image), squeeze: self.squeeze, flipped: self.flipped)
+                }
                 let size = CGSize(width: original.width, height: original.height)
                 if size != self.imageSize { self.imageSize = size; self.layoutPicture() }
             }
@@ -670,6 +716,14 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         recPill.update(recording: recording, elapsed: elapsed)
 
         var text = "\(fps) fps"
+        if let cam = latestTelemetry {
+            if let pct = cam.batteryPercent {
+                text += "  CAM \(pct)%"
+            } else if let txt = cam.batteryLevelText, !txt.isEmpty {
+                text += "  CAM \(txt)"
+            }
+            if cam.overheatWarning { text += " ⚠" }
+        }
         UIDevice.current.isBatteryMonitoringEnabled = true
         let level = UIDevice.current.batteryLevel
         if level >= 0 { text += "  🔋\(Int(level * 100))%" }
@@ -700,7 +754,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         hudToggleButton.frame = CGRect(x: area.maxX - (isPad ? 58 : 48), y: area.minY + 1, width: isPad ? 52 : 42, height: topBarH - 2)
         doneEditButton.frame = CGRect(x: hudToggleButton.frame.minX - (isPad ? 68 : 58), y: area.minY + 1, width: isPad ? 62 : 52, height: topBarH - 2)
         let rightAnchorX = editingLayout ? doneEditButton.frame.minX - 6 : hudToggleButton.frame.minX - 6
-        let timeW: CGFloat = isPad ? 116 : 96
+        let timeW: CGFloat = isPad ? 196 : 156
         timeLabel.frame = CGRect(x: rightAnchorX - timeW, y: area.minY + 2, width: timeW, height: topBarH - 4)
         recPill.frame = CGRect(x: timeLabel.frame.minX - (isPad ? 122 : 112), y: area.minY + 1, width: isPad ? 116 : 106, height: topBarH - 2)
         let statusRight = recording ? recPill.frame.minX : timeLabel.frame.minX
@@ -745,8 +799,13 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         let histH: CGFloat = isPad ? 88 : 64
         let waveW: CGFloat = isPad ? 240 : 180
         let waveH: CGFloat = isPad ? 120 : 90
+        let vecSize: CGFloat = isPad ? 132 : 96
+        let vuW: CGFloat = isPad ? 22 : 18
+        let vuH: CGFloat = isPad ? 140 : 104
         histogram.frame = CGRect(x: video.minX + 8, y: video.minY + 8, width: histW, height: histH)
         waveform.frame = CGRect(x: video.maxX - waveW - 8, y: video.minY + 8, width: waveW, height: waveH)
+        vectorscopeView.frame = CGRect(x: video.maxX - vecSize - 8, y: max(video.minY + 8, video.maxY - vecSize - 8), width: vecSize, height: vecSize)
+        audioVU.frame = CGRect(x: video.minX + 8, y: max(video.minY + 8, video.maxY - vuH - 8), width: vuW, height: vuH)
         layoutPicture()
         layoutCleanFeedBars(area: area)
     }
@@ -778,6 +837,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         let nx = ptInPicture.x / bounds.width
         let ny = ptInPicture.y / bounds.height
         let clamped = CGPoint(x: max(0, min(1, nx)), y: max(0, min(1, ny)))
+        DebugLog.shared.add(String(format: "TAP stage=(%.1f,%.1f) pic=(%.1f,%.1f)/%.0fx%.0f -> norm=(%.3f,%.3f)", ptInStage.x, ptInStage.y, ptInPicture.x, ptInPicture.y, bounds.width, bounds.height, clamped.x, clamped.y))
         focusReticle.show(at: ptInStage)
         camera?.autofocus(at: clamped)
     }
@@ -813,7 +873,20 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     // MARK: Experimental Auto-Capture (Person Detection)
     private func wirePersonAutoCapture() {
         personDetector.onDetections = { [weak self] boxes in
-            self?.personOverlay.normalizedBoxes = boxes
+            guard let self = self else { return }
+            self.personOverlay.normalizedBoxes = boxes
+            guard self.trackAFWithPerson, let first = boxes.first else { return }
+            let now = Date().timeIntervalSince1970
+            guard now - self.lastPersonAFTime >= 1.2 else { return }
+            self.lastPersonAFTime = now
+            // Upper-center of detected person box approximates head/eyes.
+            let nx = max(0.0, min(1.0, first.midX))
+            let ny = max(0.0, min(1.0, first.minY + first.height * 0.22))
+            let normPt = CGPoint(x: nx, y: ny)
+            let picPt = CGPoint(x: nx * self.picture.bounds.width, y: ny * self.picture.bounds.height)
+            let stagePt = self.picture.convert(picPt, to: self.stage)
+            self.focusReticle.show(at: stagePt)
+            self.camera?.autofocus(at: normPt)
         }
         personDetector.onTriggerPhoto = { [weak self] in
             guard let self = self else { return }
@@ -878,6 +951,12 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
                 self?.status.text = "Auto timer set to \(sec)s"
             })
         }
+        let trackTitle = trackAFWithPerson ? "Track AF with Person: ON" : "Track AF with Person: OFF"
+        sheet.addAction(UIAlertAction(title: trackTitle, style: .default) { [weak self] _ in
+            guard let self = self else { return }
+            self.trackAFWithPerson.toggle()
+            self.status.text = self.trackAFWithPerson ? "Person-Lock Auto AF: ON" : "Person-Lock Auto AF: OFF"
+        })
         let boxTitle = personDetector.showOverlay ? "Hide Detection Boxes" : "Show Detection Boxes"
         sheet.addAction(UIAlertAction(title: boxTitle, style: .default) { [weak self] _ in
             guard let self = self else { return }
@@ -1000,7 +1079,13 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
             ? String(format: "REC %02d:%02d:%02d", elapsed / 3600, elapsed / 60 % 60, elapsed % 60)
             : "STBY"
         let camFPS = states[.framerate]?.current ?? "--"
-        let topText = "\(tc)   •   \(camFPS)   •   LIVE \(fps) fps"
+        var camBat = ""
+        if let t = latestTelemetry {
+            if let pct = t.batteryPercent { camBat = "   •   CAM \(pct)%" }
+            else if let txt = t.batteryLevelText, !txt.isEmpty { camBat = "   •   CAM \(txt)" }
+            if t.overheatWarning { camBat += " ⚠" }
+        }
+        let topText = "\(tc)   •   \(camFPS)   •   LIVE \(fps) fps\(camBat)"
 
         let shutter = states[.shutter]?.current ?? "--"
         let iso = states[.iso]?.current ?? "--"
@@ -1016,5 +1101,75 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
 
         cleanTopBar.update(text: topText, showRecDot: recording, insideBlackBar: ti)
         cleanBottomBar.update(text: bottomText, showRecDot: false, insideBlackBar: bi)
+    }
+
+    // MARK: Mini Stereo Audio VU Meter
+    private func toggleAudioVU() -> Bool {
+        if audioVUEnabled {
+            stopAudioVU()
+            return false
+        }
+        audioVUEnabled = true
+        setAnimatedVisibility(audioVU, visible: true)
+        AVAudioSession.sharedInstance().requestRecordPermission { [weak self] granted in
+            DispatchQueue.main.async {
+                guard let self = self, self.audioVUEnabled else { return }
+                guard granted else {
+                    self.status.text = "Allow Microphone access for Audio VU"
+                    self.stopAudioVU()
+                    return
+                }
+                self.startAudioRecorderMetering()
+            }
+        }
+        return true
+    }
+
+    private func startAudioRecorderMetering() {
+        let session = AVAudioSession.sharedInstance()
+        do {
+            try session.setCategory(.playAndRecord, mode: .measurement, options: [.mixWithOthers, .defaultToSpeaker])
+            try session.setActive(true)
+            let url = URL(fileURLWithPath: "/dev/null")
+            let settings: [String: Any] = [
+                AVFormatIDKey: Int(kAudioFormatAppleLossless),
+                AVSampleRateKey: 44100.0,
+                AVNumberOfChannelsKey: 2,
+                AVEncoderAudioQualityKey: AVAudioQuality.min.rawValue
+            ]
+            let rec = try AVAudioRecorder(url: url, settings: settings)
+            rec.isMeteringEnabled = true
+            rec.record()
+            audioRecorder = rec
+            audioTimer?.invalidate()
+            audioTimer = Timer.scheduledTimer(withTimeInterval: 0.06, repeats: true) { [weak self] _ in
+                guard let self = self, let r = self.audioRecorder else { return }
+                r.updateMeters()
+                let l = r.averagePower(forChannel: 0)
+                let rt = r.averagePower(forChannel: min(1, max(0, (r.settings[AVNumberOfChannelsKey] as? Int ?? 1) - 1)))
+                self.audioVU.update(leftDB: l, rightDB: rt)
+            }
+        } catch {
+            status.text = "Audio VU error: \(error.localizedDescription)"
+            stopAudioVU()
+        }
+    }
+
+    private func stopAudioVU() {
+        audioVUEnabled = false
+        audioTimer?.invalidate()
+        audioTimer = nil
+        audioRecorder?.stop()
+        audioRecorder = nil
+        setAnimatedVisibility(audioVU, visible: false)
+    }
+
+    deinit {
+        audioTimer?.invalidate()
+        audioRecorder?.stop()
+        clock?.invalidate()
+        interval?.invalidate()
+        focusPullTimer?.invalidate()
+        ExternalMonitor.shared.stop()
     }
 }

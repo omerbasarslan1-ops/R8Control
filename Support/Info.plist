@@ -24,6 +24,7 @@
 <key>NSLocalNetworkUsageDescription</key><string>Connect to your camera over Wi-Fi.</string>
 <key>NSBluetoothAlwaysUsageDescription</key><string>Use Bluetooth as a camera remote.</string>
 <key>NSBluetoothPeripheralUsageDescription</key><string>Use Bluetooth as a camera remote.</string>
+<key>NSMicrophoneUsageDescription</key><string>Monitor audio levels with the live VU meter.</string>
 <key>NSPhotoLibraryUsageDescription</key><string>Save recordings, frame grabs, and downloaded camera card media.</string>
 <key>NSPhotoLibraryAddUsageDescription</key><string>Save recordings, frame grabs, and downloaded camera card media.</string>
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/></dict>

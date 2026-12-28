@@ -569,3 +569,57 @@ final class CleanFeedTelemetryView: UIView {
         setNeedsLayout()
     }
 }
+
+/// Compact stereo vertical audio VU meter (green -> yellow -> red).
+final class AudioVUMeterView: UIView {
+    private let leftBar = CALayer()
+    private let rightBar = CALayer()
+    private var leftLevel: CGFloat = 0
+    private var rightLevel: CGFloat = 0
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = UIColor(white: 0, alpha: 0.65)
+        layer.cornerRadius = 5
+        clipsToBounds = true
+        isUserInteractionEnabled = false
+        layer.addSublayer(leftBar)
+        layer.addSublayer(rightBar)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func update(leftDB: Float, rightDB: Float) {
+        // Map -60dB ... 0dB into 0...1
+        leftLevel = CGFloat(max(0, min(1, (leftDB + 60.0) / 60.0)))
+        rightLevel = CGFloat(max(0, min(1, (rightDB + 60.0) / 60.0)))
+        layoutBars()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        layoutBars()
+    }
+
+    private func layoutBars() {
+        let pad: CGFloat = 3
+        let gap: CGFloat = 2
+        let colW = max(2, (bounds.width - pad * 2 - gap) / 2)
+        let maxH = max(0, bounds.height - pad * 2)
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let lh = maxH * leftLevel
+        let rh = maxH * rightLevel
+        leftBar.frame = CGRect(x: pad, y: bounds.height - pad - lh, width: colW, height: lh)
+        rightBar.frame = CGRect(x: pad + colW + gap, y: bounds.height - pad - rh, width: colW, height: rh)
+        leftBar.backgroundColor = color(for: leftLevel).cgColor
+        rightBar.backgroundColor = color(for: rightLevel).cgColor
+        CATransaction.commit()
+    }
+
+    private func color(for level: CGFloat) -> UIColor {
+        if level > 0.88 { return UIColor(red: 0.95, green: 0.20, blue: 0.20, alpha: 0.95) }
+        if level > 0.68 { return UIColor(red: 0.98, green: 0.82, blue: 0.18, alpha: 0.95) }
+        return UIColor(red: 0.22, green: 0.90, blue: 0.44, alpha: 0.95)
+    }
+}
