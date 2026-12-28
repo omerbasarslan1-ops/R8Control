@@ -218,8 +218,8 @@ enum Imaging {
         ctx.setStrokeColor(UIColor(white: 1, alpha: 0.22).cgColor)
         ctx.setLineWidth(1)
         ctx.strokeEllipse(in: CGRect(x: 6, y: 6, width: size - 12, height: size - 12))
-        ctx.move(to: CGPoint(x: half, y: 6)); ctx.addLine(to: CGPoint(x: half, y: size - 6))
-        ctx.move(to: CGPoint(x: 6, y: half)); ctx.addLine(to: CGPoint(x: size - 6, y: half))
+        ctx.move(to: CGPoint(x: half, y: 6)); ctx.addLine(to: CGPoint(x: half, y: CGFloat(size - 6)))
+        ctx.move(to: CGPoint(x: 6, y: half)); ctx.addLine(to: CGPoint(x: CGFloat(size - 6), y: half))
         ctx.strokePath()
 
         // Skin tone indicator line (~123° in vectorscope UV space)
