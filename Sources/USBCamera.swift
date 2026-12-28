@@ -1,10 +1,11 @@
 import Foundation
 import UIKit
 
-/// Canon EOS PTP over USB. Operation codes follow libgphoto2.
+/// Canon EOS PTP over USB with priority queueing, DeviceBusy (0x2019) backoff retries, and watchdog recovery.
 @available(iOS 15.2, *)
 final class USBCamera: Camera {
     weak var delegate: CameraDelegate?
+    var onCardMediaUpdated: (() -> Void)?
 
     private enum Op {
         static let setValue: UInt16 = 0x9110
@@ -21,6 +22,31 @@ final class USBCamera: Camera {
         static let cancelAF: UInt16 = 0x9160
     }
 
+    private enum PTPCode {
+        static let ok: UInt16 = 0x2001
+        static let generalError: UInt16 = 0x2002
+        static let accessDenied: UInt16 = 0x200F
+        static let deviceBusy: UInt16 = 0x2019
+        static let propNotSupported: UInt16 = 0x200A
+        static let invalidPropValue: UInt16 = 0x201C
+        static let invalidParam: UInt16 = 0x201D
+        static let notReady: UInt16 = 0x201F
+
+        static func describe(_ code: UInt16) -> String {
+            switch code {
+            case ok: return "OK"
+            case generalError: return "General error"
+            case accessDenied: return "Access denied"
+            case deviceBusy: return "Camera busy (0x2019)"
+            case propNotSupported: return "Unsupported property"
+            case invalidPropValue: return "Invalid value"
+            case invalidParam: return "Invalid parameter"
+            case notReady: return "Not ready"
+            default: return String(format: "0x%04X", code)
+            }
+        }
+    }
+
     private let props: [Setting: UInt32] = [
         .aperture: 0xD101,
         .shutter: 0xD102,
@@ -34,11 +60,22 @@ final class USBCamera: Camera {
     private let outputDeviceProp: UInt32 = 0xD1B0
     private let recordProp: UInt32 = 0xD1B8
 
-    private struct Request {
+    private final class Request {
         let code: UInt16
         let params: [UInt32]
         let out: Data?
+        let highPriority: Bool
+        var retriesLeft: Int
         let done: (Data, UInt16) -> Void
+
+        init(code: UInt16, params: [UInt32], out: Data?, highPriority: Bool, retriesLeft: Int, done: @escaping (Data, UInt16) -> Void) {
+            self.code = code
+            self.params = params
+            self.out = out
+            self.highPriority = highPriority
+            self.retriesLeft = retriesLeft
+            self.done = done
+        }
     }
 
     private let usb = USBTransport()
@@ -46,6 +83,10 @@ final class USBCamera: Camera {
     private var busy = false
     private var running = false
     private var liveViewPaused = false
+    private var criticalInFlight = false
+    private var nextFrameScheduled = false
+    private var watchdogWork: DispatchWorkItem?
+    private var busyStreak = 0
     private var transaction: UInt32 = 0
     private var current: [Setting: UInt32] = [:]
     private var available: [Setting: [UInt32]] = [:]
@@ -58,16 +99,16 @@ final class USBCamera: Camera {
 
     func connect() {
         lastRecordingState = false
+        busyStreak = 0
+        criticalInFlight = false
+        nextFrameScheduled = false
         delegate?.cameraRecording(false)
         delegate?.cameraStatus("USB: plug in the camera and turn it on")
         usb.onReady = { [weak self] name in self?.begin(name) }
+        usb.onMediaChanged = { [weak self] in self?.onCardMediaUpdated?() }
         usb.onLost = { [weak self] reason in
             guard let self = self else { return }
-            self.running = false
-            self.liveViewPaused = false
-            self.queue.removeAll()
-            self.busy = false
-            self.lastRecordingState = false
+            self.resetState()
             self.delegate?.cameraRecording(false)
             self.delegate?.cameraStatus(reason)
         }
@@ -78,11 +119,27 @@ final class USBCamera: Camera {
         guard running else { usb.stop(); return }
         running = false
         liveViewPaused = false
+        criticalInFlight = false
+        watchdogWork?.cancel()
+        watchdogWork = nil
         queue.removeAll()
         lastRecordingState = false
         delegate?.cameraRecording(false)
         setProp(outputDeviceProp, 0)
-        send(Op.remoteMode, [0]) { [weak self] _, _ in self?.usb.stop() }
+        send(Op.remoteMode, [0], highPriority: true, retries: 1) { [weak self] _, _ in self?.usb.stop() }
+    }
+
+    private func resetState() {
+        running = false
+        liveViewPaused = false
+        criticalInFlight = false
+        nextFrameScheduled = false
+        busy = false
+        busyStreak = 0
+        watchdogWork?.cancel()
+        watchdogWork = nil
+        queue.removeAll()
+        lastRecordingState = false
     }
 
     func pauseLiveView() { liveViewPaused = true }
@@ -90,28 +147,43 @@ final class USBCamera: Camera {
     func resumeLiveView() {
         guard running, liveViewPaused else { return }
         liveViewPaused = false
-        nextFrame()
+        scheduleNextFrame(after: 0.05)
     }
 
     private func begin(_ name: String) {
         running = true
         liveViewPaused = false
+        busyStreak = 0
         lastRecordingState = false
         delegate?.cameraRecording(false)
         delegate?.cameraStatus("USB: \(name)")
-        send(Op.remoteMode, [1])
-        send(Op.eventMode, [1])
+        send(Op.remoteMode, [1], highPriority: true, retries: 3)
+        send(Op.eventMode, [1], highPriority: true, retries: 3)
         // Ensure stills/movies default to the SD card rather than host RAM when supported.
         setProp(captureTargetProp, 1) { _, _ in }
         pollEvents()
         setProp(outputDeviceProp, 2)
-        nextFrame()
+        scheduleNextFrame(after: 0.15)
     }
 
-    // MARK: Transactions, strictly one at a time
+    // MARK: Transactions, strictly serialized with priority + 0x2019 backoff retry
     private func send(_ code: UInt16, _ params: [UInt32] = [], out: Data? = nil,
+                      highPriority: Bool = false, retries: Int = 0,
                       done: @escaping (Data, UInt16) -> Void = { _, _ in }) {
-        queue.append(Request(code: code, params: params, out: out, done: done))
+        // Deduplicate queued viewFinder polls so they never pile up behind user actions.
+        if code == Op.viewFinder, queue.contains(where: { $0.code == Op.viewFinder }) {
+            return
+        }
+        let req = Request(code: code, params: params, out: out, highPriority: highPriority, retriesLeft: retries, done: done)
+        if highPriority {
+            if let insertIdx = queue.firstIndex(where: { !$0.highPriority }) {
+                queue.insert(req, at: insertIdx)
+            } else {
+                queue.append(req)
+            }
+        } else {
+            queue.append(req)
+        }
         pump()
     }
 
@@ -119,23 +191,69 @@ final class USBCamera: Camera {
         guard !busy, !queue.isEmpty else { return }
         busy = true
         let r = queue.removeFirst()
-        transaction &+= 1
+        let activeTx = transaction &+ 1
+        transaction = activeTx
+
         var cmd = Data()
         cmd.appendLE(UInt32(12 + 4 * r.params.count))
         cmd.appendLE16(1)
         cmd.appendLE16(r.code)
-        cmd.appendLE(transaction)
+        cmd.appendLE(activeTx)
         r.params.forEach { cmd.appendLE($0) }
-        usb.send(cmd, outData: r.out) { [weak self] a, b, error in
-            guard let self = self else { return }
+
+        watchdogWork?.cancel()
+        let timeoutWork = DispatchWorkItem { [weak self] in
+            guard let self = self, self.busy, self.transaction == activeTx else { return }
             self.busy = false
+            self.criticalInFlight = false
+            r.done(Data(), 0)
+            self.pump()
+        }
+        watchdogWork = timeoutWork
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4.5, execute: timeoutWork)
+
+        usb.send(cmd, outData: r.out) { [weak self] a, b, error in
+            guard let self = self, self.transaction == activeTx else { return }
+            self.watchdogWork?.cancel()
+            self.watchdogWork = nil
+            self.busy = false
+
             let aIsResponse = USBCamera.isResponse(a)
             let response = aIsResponse ? a : b
             let payload = aIsResponse ? b : a
             let code = response.count >= 8 ? response.le16(6) : 0
-            if let error = error { self.delegate?.cameraStatus("USB: \(error.localizedDescription)") }
+
+            if let error = error {
+                self.delegate?.cameraStatus("USB: \(error.localizedDescription)")
+            }
+
+            // Automatic exponential backoff retry when camera reports DeviceBusy (0x2019).
+            if code == PTPCode.deviceBusy {
+                self.busyStreak += 1
+                if r.retriesLeft > 0 {
+                    let attempt = r.retriesLeft
+                    r.retriesLeft -= 1
+                    let delay = min(0.55, 0.08 * pow(1.8, Double(max(0, 3 - attempt))))
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                        guard let self = self, self.running else { return }
+                        if r.highPriority {
+                            self.queue.insert(r, at: 0)
+                        } else {
+                            self.queue.append(r)
+                        }
+                        self.pump()
+                    }
+                    // Give the camera a brief breathing window before pumping anything else.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.pump() }
+                    return
+                }
+            } else if code == PTPCode.ok {
+                self.busyStreak = 0
+            }
+
             r.done(payload, code)
-            self.pump()
+            let pace: TimeInterval = (code == PTPCode.deviceBusy) ? 0.08 : 0.01
+            DispatchQueue.main.asyncAfter(deadline: .now() + pace) { [weak self] in self?.pump() }
         }
     }
 
@@ -148,17 +266,33 @@ final class USBCamera: Camera {
         d.appendLE(12)
         d.appendLE(prop)
         d.appendLE(value)
-        send(Op.setValue, [], out: d) { _, code in done(code == 0x2001, code) }
+        send(Op.setValue, [], out: d, highPriority: true, retries: 4) { _, code in
+            done(code == PTPCode.ok, code)
+        }
     }
 
     // MARK: Live view and events
+    private func scheduleNextFrame(after delay: TimeInterval) {
+        guard running, !liveViewPaused, !nextFrameScheduled else { return }
+        nextFrameScheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self = self else { return }
+            self.nextFrameScheduled = false
+            self.nextFrame()
+        }
+    }
+
     private func nextFrame() {
         guard running, !liveViewPaused else { return }
-        if Date().timeIntervalSince(lastEvent) > 0.6 { pollEvents() }
+        if criticalInFlight {
+            scheduleNextFrame(after: 0.14)
+            return
+        }
+        if Date().timeIntervalSince(lastEvent) > 0.75 { pollEvents() }
         if Date().timeIntervalSince(lastKeepOn) > 20 { lastKeepOn = Date(); send(Op.keepOn) }
-        send(Op.viewFinder, [0x0020_0000, 0, 0]) { [weak self] data, _ in
+        send(Op.viewFinder, [0x0020_0000, 0, 0]) { [weak self] data, code in
             guard let self = self, self.running, !self.liveViewPaused else { return }
-            var delay = 0.08
+            var delay: TimeInterval = (code == PTPCode.deviceBusy) ? min(0.35, 0.10 + Double(self.busyStreak) * 0.05) : 0.09
             if let start = data.range(of: Data([0xFF, 0xD8, 0xFF])),
                let end = data.range(of: Data([0xFF, 0xD9]), options: .backwards),
                end.upperBound > start.lowerBound {
@@ -167,9 +301,9 @@ final class USBCamera: Camera {
                     self.liveFrameSize = CGSize(width: cg.width, height: cg.height)
                 }
                 self.delegate?.cameraFrame(jpeg)
-                delay = 0.015
+                delay = 0.028
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { self.nextFrame() }
+            self.scheduleNextFrame(after: delay)
         }
     }
 
@@ -228,30 +362,33 @@ final class USBCamera: Camera {
         if setting == .kelvin, values.isEmpty { values = stride(from: 2500, through: 10000, by: 100).map { UInt32($0) } }
         guard let prop = props[setting],
               let raw = values.first(where: { CanonValues.name(setting, $0) == option }) else { return }
+        criticalInFlight = true
         setProp(prop, raw) { [weak self] ok, code in
             guard let self = self else { return }
+            self.criticalInFlight = false
             if ok {
                 self.current[setting] = raw
                 self.publish(setting)
             } else {
-                self.delegate?.cameraStatus(String(format: "Camera refused %@ (0x%04X)", setting.title, code))
+                self.delegate?.cameraStatus("Refused \(setting.title): \(PTPCode.describe(code))")
             }
         }
     }
 
     func setRecording(_ on: Bool) {
+        criticalInFlight = true
         let startBlock: () -> Void = { [weak self] in
             guard let self = self else { return }
             let targetValue: UInt32 = on ? 4 : 0
             self.setProp(self.recordProp, targetValue) { [weak self] ok, code in
                 guard let self = self else { return }
+                self.criticalInFlight = false
                 if ok {
                     self.lastRecordingState = on
                     self.delegate?.cameraRecording(on)
                 } else {
-                    self.delegate?.cameraStatus(String(format: "Record refused (0x%04X): check Movie mode & SD card", code))
+                    self.delegate?.cameraStatus("Record refused: \(PTPCode.describe(code)) — check Movie mode & SD card")
                 }
-                // Re-sync actual recording state from camera events.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
                     self?.pollEvents()
                 }
@@ -275,33 +412,40 @@ final class USBCamera: Camera {
     }
 
     func takePhoto() {
-        send(Op.releaseOn, [1, 0])
-        send(Op.releaseOn, [2, 0])
-        send(Op.releaseOff, [2])
-        send(Op.releaseOff, [1])
+        criticalInFlight = true
+        send(Op.releaseOn, [1, 0], highPriority: true, retries: 3)
+        send(Op.releaseOn, [2, 0], highPriority: true, retries: 3)
+        send(Op.releaseOff, [2], highPriority: true, retries: 2)
+        send(Op.releaseOff, [1], highPriority: true, retries: 2) { [weak self] _, code in
+            guard let self = self else { return }
+            self.criticalInFlight = false
+            if code != PTPCode.ok && code != 0 {
+                self.delegate?.cameraStatus("Photo: \(PTPCode.describe(code))")
+            }
+        }
     }
 
     func autofocus() {
-        send(Op.doAF)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in self?.send(Op.cancelAF) }
+        send(Op.doAF, highPriority: true, retries: 2)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in self?.send(Op.cancelAF, highPriority: true) }
     }
 
     func autofocus(at point: CGPoint) {
         let cx = UInt32(max(0, min(1, point.x)) * liveFrameSize.width)
         let cy = UInt32(max(0, min(1, point.y)) * liveFrameSize.height)
-        send(Op.touchAF, [1, cx, cy]) { [weak self] _, code in
+        send(Op.touchAF, [1, cx, cy], highPriority: true, retries: 2) { [weak self] _, code in
             guard let self = self else { return }
-            if code != 0x2001 {
-                self.delegate?.cameraStatus(String(format: "Touch AF fallback (0x%04X)", code))
+            if code != PTPCode.ok && code != 0 {
+                self.delegate?.cameraStatus("Touch AF fallback (\(PTPCode.describe(code)))")
             }
-            self.send(Op.doAF)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in self?.send(Op.cancelAF) }
+            self.send(Op.doAF, highPriority: true, retries: 2)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in self?.send(Op.cancelAF, highPriority: true) }
         }
     }
 
     func focus(step: Int) {
         let size = UInt32(min(max(abs(step), 1), 3))
-        send(Op.driveLens, [step < 0 ? size : 0x8000 | size])
+        send(Op.driveLens, [step < 0 ? size : 0x8000 | size], highPriority: true, retries: 1)
     }
 
     // MARK: Card Browser
@@ -310,13 +454,22 @@ final class USBCamera: Camera {
         let items: [CardMediaItem] = raw.compactMap { d in
             guard let id = d["id"] as? String,
                   let name = d["name"] as? String else { return nil }
+            let path = (d["path"] as? String) ?? name
             let isVideo = (d["isVideo"] as? Bool) ?? false
             let size = (d["size"] as? NSNumber)?.int64Value ?? 0
             let date = d["date"] as? Date
-            return CardMediaItem(id: id, name: name, path: name, isVideo: isVideo, sizeBytes: size, createdAt: date, thumbnail: nil)
+            return CardMediaItem(id: id, name: name, path: path, isVideo: isVideo, sizeBytes: size, createdAt: date, thumbnail: nil)
         }
         let sorted = items.sorted { ($0.createdAt ?? .distantPast) > ($1.createdAt ?? .distantPast) }
-        done(sorted, sorted.isEmpty ? "No files found yet on camera card (wait a second and refresh)." : nil)
+        let note: String?
+        if sorted.isEmpty {
+            note = usb.catalogReady
+                ? "No photos or videos found on the camera SD card."
+                : "Reading camera card catalog… it will refresh automatically."
+        } else {
+            note = nil
+        }
+        done(sorted, note)
     }
 
     func fetchThumbnail(for item: CardMediaItem, done: @escaping (UIImage?) -> Void) {

@@ -8,6 +8,7 @@ API_AVAILABLE(ios(15.2))
 @property (nonatomic, strong) NSMutableDictionary<NSString *, ICCameraFile *> *filesById;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, void (^)(UIImage * _Nullable)> *thumbCallbacks;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, void (^)(NSURL * _Nullable, NSError * _Nullable)> *downloadCallbacks;
+@property (nonatomic, assign, readwrite) BOOL catalogReady;
 @end
 
 @implementation USBTransport
@@ -18,11 +19,13 @@ API_AVAILABLE(ios(15.2))
         _filesById = [NSMutableDictionary dictionary];
         _thumbCallbacks = [NSMutableDictionary dictionary];
         _downloadCallbacks = [NSMutableDictionary dictionary];
+        _catalogReady = NO;
     }
     return self;
 }
 
 - (void)start {
+    self.catalogReady = NO;
     self.browser = [[ICDeviceBrowser alloc] init];
     self.browser.delegate = self;
     self.browser.browsedDeviceTypeMask = (ICDeviceTypeMask)(ICDeviceTypeMaskCamera | ICDeviceLocationTypeMaskLocal);
@@ -38,6 +41,7 @@ API_AVAILABLE(ios(15.2))
 }
 
 - (void)stop {
+    self.catalogReady = NO;
     [self.camera requestCloseSession];
     [self.browser stop];
     self.camera = nil;
@@ -49,7 +53,10 @@ API_AVAILABLE(ios(15.2))
 - (void)send:(NSData *)command outData:(NSData *)outData
   completion:(void (^)(NSData *, NSData *, NSError *))completion {
     if (!self.camera) {
-        completion([NSData data], [NSData data], [NSError errorWithDomain:@"usb" code:1 userInfo:nil]);
+        NSError *err = [NSError errorWithDomain:@"usb" code:1 userInfo:@{NSLocalizedDescriptionKey: @"USB camera not connected"}];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            completion([NSData data], [NSData data], err);
+        });
         return;
     }
     [self.camera requestSendPTPCommand:command outData:outData
@@ -60,27 +67,74 @@ API_AVAILABLE(ios(15.2))
     }];
 }
 
-#pragma mark Card Browser
+#pragma mark Card Browser Helpers
+- (void)collectFilesFromItems:(NSArray<ICCameraItem *> *)items into:(NSMutableArray<ICCameraFile *> *)outFiles {
+    for (ICCameraItem *item in items) {
+        if ([item isKindOfClass:[ICCameraFile class]]) {
+            [outFiles addObject:(ICCameraFile *)item];
+        } else if ([item isKindOfClass:[ICCameraFolder class]]) {
+            NSArray<ICCameraItem *> *children = ((ICCameraFolder *)item).contents;
+            if (children.count > 0) {
+                [self collectFilesFromItems:children into:outFiles];
+            }
+        }
+    }
+}
+
+- (NSString *)identifierForFile:(ICCameraFile *)file {
+    NSString *name = file.name ?: @"ITEM";
+    NSString *parent = file.parentFolder.name ?: @"";
+    return [NSString stringWithFormat:@"%@/%@-%p", parent, name, file];
+}
+
+- (void)notifyMediaChanged {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (self.onMediaChanged) self.onMediaChanged();
+    });
+}
+
 - (NSArray<NSDictionary<NSString *, id> *> *)mediaFileDescriptors {
     NSMutableArray<NSDictionary<NSString *, id> *> *out = [NSMutableArray array];
-    [self.filesById removeAllObjects];
-    if (!self.camera) return out;
-    NSArray<ICCameraItem *> *items = self.camera.mediaFiles ?: @[];
-    for (ICCameraItem *item in items) {
-        if (![item isKindOfClass:[ICCameraFile class]]) continue;
-        ICCameraFile *file = (ICCameraFile *)item;
+    if (!self.camera) {
+        [self.filesById removeAllObjects];
+        return out;
+    }
+
+    NSMutableArray<ICCameraFile *> *collected = [NSMutableArray array];
+    NSArray<ICCameraItem *> *mediaItems = self.camera.mediaFiles ?: @[];
+    if (mediaItems.count > 0) {
+        [self collectFilesFromItems:mediaItems into:collected];
+    }
+    if (collected.count == 0 && self.camera.contents.count > 0) {
+        [self collectFilesFromItems:self.camera.contents into:collected];
+    }
+
+    // Preserve active identifier mappings so in-flight thumbnail/download callbacks stay valid.
+    NSMutableSet<NSString *> *activeIds = [NSMutableSet set];
+    for (ICCameraFile *file in collected) {
         NSString *name = file.name ?: @"ITEM";
-        NSString *identifier = [NSString stringWithFormat:@"%p-%@", file, name];
+        NSString *identifier = [self identifierForFile:file];
+        [activeIds addObject:identifier];
         self.filesById[identifier] = file;
+
         NSString *lower = name.lowercaseString;
-        BOOL isVideo = [lower hasSuffix:@".mp4"] || [lower hasSuffix:@".mov"] || [lower hasSuffix:@".crm"] || [lower hasSuffix:@".mxf"];
+        BOOL isVideo = [lower hasSuffix:@".mp4"] || [lower hasSuffix:@".mov"] || [lower hasSuffix:@".crm"] || [lower hasSuffix:@".mxf"] || [lower hasSuffix:@".mts"];
         NSMutableDictionary<NSString *, id> *dict = [NSMutableDictionary dictionary];
         dict[@"id"] = identifier;
         dict[@"name"] = name;
+        dict[@"path"] = file.parentFolder.name ? [NSString stringWithFormat:@"%@/%@", file.parentFolder.name, name] : name;
         dict[@"isVideo"] = @(isVideo);
         dict[@"size"] = @(file.fileSize);
         if (file.creationDate) dict[@"date"] = file.creationDate;
         [out addObject:dict];
+    }
+
+    // Prune removed files only if no download callback is pending for them.
+    NSArray<NSString *> *existingKeys = [self.filesById allKeys];
+    for (NSString *key in existingKeys) {
+        if (![activeIds containsObject:key] && !self.downloadCallbacks[key]) {
+            [self.filesById removeObjectForKey:key];
+        }
     }
     return out;
 }
@@ -112,7 +166,8 @@ API_AVAILABLE(ios(15.2))
     }
     NSURL *folderURL = [destinationURL URLByDeletingLastPathComponent];
     NSString *filename = [destinationURL lastPathComponent];
-    self.downloadCallbacks[file.name ?: identifier] = completion;
+    NSString *key = [self identifierForFile:file];
+    self.downloadCallbacks[key] = completion;
     NSDictionary<ICDownloadOption, id> *opts = @{
         ICDownloadsDirectoryURL: folderURL,
         ICSaveAsFilename: filename,
@@ -124,7 +179,7 @@ API_AVAILABLE(ios(15.2))
 
 - (void)didDownloadFile:(ICCameraFile *)file error:(NSError *)error options:(NSDictionary *)options contextInfo:(void *)contextInfo {
     dispatch_async(dispatch_get_main_queue(), ^{
-        NSString *key = file.name ?: @"";
+        NSString *key = [self identifierForFile:file];
         void (^cb)(NSURL * _Nullable, NSError * _Nullable) = self.downloadCallbacks[key];
         [self.downloadCallbacks removeObjectForKey:key];
         if (!cb) return;
@@ -142,6 +197,7 @@ API_AVAILABLE(ios(15.2))
 #pragma mark Browser
 - (void)deviceBrowser:(ICDeviceBrowser *)browser didAddDevice:(ICDevice *)device moreComing:(BOOL)moreComing {
     if (![device isKindOfClass:[ICCameraDevice class]] || self.camera) return;
+    self.catalogReady = NO;
     self.camera = (ICCameraDevice *)device;
     self.camera.delegate = self;
     [self.camera requestOpenSession];
@@ -161,20 +217,33 @@ API_AVAILABLE(ios(15.2))
         }
     });
 }
+
 - (void)device:(ICDevice *)device didCloseSessionWithError:(NSError *)error {}
+
 - (void)didRemoveDevice:(ICDevice *)device {
     dispatch_async(dispatch_get_main_queue(), ^{
         if (!self.camera) return;
+        self.catalogReady = NO;
         self.camera = nil;
         [self.filesById removeAllObjects];
+        [self.thumbCallbacks removeAllObjects];
         if (self.onLost) self.onLost(@"Camera unplugged");
     });
 }
 
 #pragma mark Camera callbacks
-- (void)cameraDevice:(ICCameraDevice *)camera didAddItems:(NSArray<ICCameraItem *> *)items {}
-- (void)cameraDevice:(ICCameraDevice *)camera didRemoveItems:(NSArray<ICCameraItem *> *)items {}
-- (void)cameraDevice:(ICCameraDevice *)camera didRenameItems:(NSArray<ICCameraItem *> *)items {}
+- (void)cameraDevice:(ICCameraDevice *)camera didAddItems:(NSArray<ICCameraItem *> *)items {
+    if (items.count > 0) [self notifyMediaChanged];
+}
+
+- (void)cameraDevice:(ICCameraDevice *)camera didRemoveItems:(NSArray<ICCameraItem *> *)items {
+    if (items.count > 0) [self notifyMediaChanged];
+}
+
+- (void)cameraDevice:(ICCameraDevice *)camera didRenameItems:(NSArray<ICCameraItem *> *)items {
+    if (items.count > 0) [self notifyMediaChanged];
+}
+
 - (void)cameraDevice:(ICCameraDevice *)camera didReceiveThumbnail:(CGImageRef)thumbnail forItem:(ICCameraItem *)item error:(NSError *)error {
     dispatch_async(dispatch_get_main_queue(), ^{
         UIImage *img = thumbnail ? [UIImage imageWithCGImage:thumbnail] : nil;
@@ -189,10 +258,16 @@ API_AVAILABLE(ios(15.2))
         }
     });
 }
+
 - (void)cameraDevice:(ICCameraDevice *)camera didReceiveMetadata:(NSDictionary *)metadata forItem:(ICCameraItem *)item error:(NSError *)error {}
 - (void)cameraDevice:(ICCameraDevice *)camera didReceivePTPEvent:(NSData *)eventData {}
 - (void)cameraDeviceDidChangeCapability:(ICCameraDevice *)camera {}
-- (void)deviceDidBecomeReadyWithCompleteContentCatalog:(ICCameraDevice *)device {}
+
+- (void)deviceDidBecomeReadyWithCompleteContentCatalog:(ICCameraDevice *)device {
+    self.catalogReady = YES;
+    [self notifyMediaChanged];
+}
+
 - (void)cameraDeviceDidRemoveAccessRestriction:(ICDevice *)device {}
 - (void)cameraDeviceDidEnableAccessRestriction:(ICDevice *)device {}
 @end

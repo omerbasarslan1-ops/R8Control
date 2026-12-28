@@ -4,6 +4,7 @@ import UIKit
 /// Canon Camera Control API (CCAPI) over Wi-Fi. CCAPI must be activated on the camera.
 final class WiFiCamera: Camera {
     weak var delegate: CameraDelegate?
+    var onCardMediaUpdated: (() -> Void)?
     private let host: String
     private let base: String
     private let session: URLSession
@@ -91,7 +92,8 @@ final class WiFiCamera: Camera {
         call("GET", "/shooting/liveview/flip") { [weak self] data, status in
             guard let self = self, self.running, !self.liveViewPaused else { return }
             if status == 200, let data = data { self.delegate?.cameraFrame(data) }
-            DispatchQueue.main.asyncAfter(deadline: .now() + (status == 200 ? 0.015 : 0.25)) { self.nextFrame() }
+            let delay: TimeInterval = (status == 200) ? 0.02 : (status == 503 ? 0.35 : 0.25)
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { self.nextFrame() }
         }
     }
 
@@ -131,7 +133,11 @@ final class WiFiCamera: Camera {
         guard let key = keys[setting] else { return }
         let value: Any = setting == .kelvin ? (Int(option) ?? 5600) as Any : option as Any
         call("PUT", "/shooting/settings/\(key)", ["value": value]) { [weak self] _, status in
-            if status != 200 { self?.delegate?.cameraStatus("Camera refused \(setting.title) (\(status))") }
+            if status == 503 {
+                self?.delegate?.cameraStatus("Camera busy (503) — try \(setting.title) again")
+            } else if status != 200 {
+                self?.delegate?.cameraStatus("Camera refused \(setting.title) (\(status))")
+            }
             self?.refresh()
         }
     }
@@ -142,6 +148,19 @@ final class WiFiCamera: Camera {
             if status == 200 {
                 self.lastRecordingState = on
                 self.delegate?.cameraRecording(on)
+            } else if status == 503 {
+                self.delegate?.cameraStatus("Camera busy (503) — retrying REC…")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                    self?.call("POST", "/shooting/control/recbutton", ["action": on ? "start" : "stop"]) { [weak self] _, retryStatus in
+                        guard let self = self else { return }
+                        if retryStatus == 200 {
+                            self.lastRecordingState = on
+                            self.delegate?.cameraRecording(on)
+                        } else {
+                            self.delegate?.cameraStatus("Record refused (\(retryStatus)): set camera to movie mode")
+                        }
+                    }
+                }
             } else {
                 self.delegate?.cameraStatus("Record refused (\(status)): set camera to movie mode")
             }
@@ -176,37 +195,61 @@ final class WiFiCamera: Camera {
         call("POST", "/shooting/control/drivefocus", ["value": (step < 0 ? "near" : "far") + "\(size)"])
     }
 
-    // MARK: Card Browser (CCAPI)
+    // MARK: Card Browser (CCAPI — scans ALL SD card folders)
     func listCardMedia(_ done: @escaping ([CardMediaItem], String?) -> Void) {
         call("GET", "/contents/sd") { [weak self] data, status in
             guard let self = self, status == 200, let data = data,
                   let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-                  let dirs = json["path"] as? [String], let firstDir = dirs.last else {
+                  let dirs = json["path"] as? [String], !dirs.isEmpty else {
                 done([], "Could not list SD card folders over Wi-Fi (status \(status)).")
                 return
             }
-            let dirURL = firstDir.hasPrefix("http") ? firstDir : self.host + firstDir
-            self.call("GET", "", nil, absoluteURL: dirURL) { data, status in
-                guard status == 200, let data = data,
-                      let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-                      let paths = json["path"] as? [String] else {
-                    done([], "Could not read folder contents (status \(status)).")
-                    return
+
+            let group = DispatchGroup()
+            var allPaths: [String] = []
+            var lastErrorStatus: Int?
+
+            for dir in dirs {
+                let dirURL = dir.hasPrefix("http") ? dir : self.host + dir
+                let sep = dirURL.contains("?") ? "&" : "?"
+                let fullURL = dirURL + "\(sep)type=all"
+                group.enter()
+                self.call("GET", "", nil, absoluteURL: fullURL) { folderData, folderStatus in
+                    defer { group.leave() }
+                    guard folderStatus == 200, let folderData = folderData,
+                          let folderJson = (try? JSONSerialization.jsonObject(with: folderData)) as? [String: Any],
+                          let paths = folderJson["path"] as? [String] else {
+                        lastErrorStatus = folderStatus
+                        return
+                    }
+                    allPaths.append(contentsOf: paths)
                 }
-                let items: [CardMediaItem] = paths.reversed().map { p in
+            }
+
+            group.notify(queue: .main) {
+                var seen = Set<String>()
+                let items: [CardMediaItem] = allPaths.reversed().compactMap { p in
+                    guard seen.insert(p).inserted else { return nil }
                     let name = (p as NSString).lastPathComponent
                     let lower = name.lowercased()
-                    let isVideo = lower.hasSuffix(".mp4") || lower.hasSuffix(".mov") || lower.hasSuffix(".crm")
+                    let isVideo = lower.hasSuffix(".mp4") || lower.hasSuffix(".mov") || lower.hasSuffix(".crm") || lower.hasSuffix(".mxf")
                     return CardMediaItem(id: p, name: name, path: p, isVideo: isVideo, sizeBytes: 0, createdAt: nil, thumbnail: nil)
                 }
-                done(items, items.isEmpty ? "SD card folder is empty." : nil)
+                let msg: String?
+                if items.isEmpty {
+                    msg = lastErrorStatus.map { "No media found (folder status \($0))." } ?? "SD card folders are empty."
+                } else {
+                    msg = nil
+                }
+                done(items, msg)
             }
         }
     }
 
     func fetchThumbnail(for item: CardMediaItem, done: @escaping (UIImage?) -> Void) {
         let full = item.path.hasPrefix("http") ? item.path : host + item.path
-        let thumbURL = full + "?kind=thumbnail"
+        let sep = full.contains("?") ? "&" : "?"
+        let thumbURL = full + "\(sep)kind=thumbnail"
         call("GET", "", nil, absoluteURL: thumbURL) { data, status in
             if status == 200, let data = data {
                 done(UIImage(data: data))
@@ -225,7 +268,7 @@ final class WiFiCamera: Camera {
             return
         }
         progress(0.15)
-        let task = session.downloadTask(with: url) { tempURL, response, error in
+        let task = session.downloadTask(with: url) { tempURL, _, error in
             DispatchQueue.main.async {
                 progress(1.0)
                 if let error = error {

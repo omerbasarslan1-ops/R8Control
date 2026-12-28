@@ -341,3 +341,44 @@ final class FocusPullBar: UIView {
         }
     }
 }
+
+/// Translucent corner-bracket boxes around detected persons inside the video frame.
+final class PersonOverlayView: UIView {
+    var normalizedBoxes: [CGRect] = [] { didSet { setNeedsDisplay() } }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isOpaque = false
+        isUserInteractionEnabled = false
+        contentMode = .redraw
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func draw(_ rect: CGRect) {
+        guard !normalizedBoxes.isEmpty, bounds.width > 0, bounds.height > 0 else { return }
+        let color = UIColor(red: 0.18, green: 0.90, blue: 0.98, alpha: 0.95)
+        let fill = UIColor(red: 0.18, green: 0.90, blue: 0.98, alpha: 0.10)
+        color.setStroke()
+        fill.setFill()
+        for nb in normalizedBoxes {
+            let r = CGRect(
+                x: nb.minX * bounds.width,
+                y: nb.minY * bounds.height,
+                width: nb.width * bounds.width,
+                height: nb.height * bounds.height
+            )
+            let boxPath = UIBezierPath(roundedRect: r, cornerRadius: 6)
+            boxPath.fill()
+
+            let c = min(18, min(r.width, r.height) * 0.25)
+            let p = UIBezierPath()
+            p.move(to: CGPoint(x: r.minX, y: r.minY + c)); p.addLine(to: CGPoint(x: r.minX, y: r.minY)); p.addLine(to: CGPoint(x: r.minX + c, y: r.minY))
+            p.move(to: CGPoint(x: r.maxX - c, y: r.minY)); p.addLine(to: CGPoint(x: r.maxX, y: r.minY)); p.addLine(to: CGPoint(x: r.maxX, y: r.minY + c))
+            p.move(to: CGPoint(x: r.maxX, y: r.maxY - c)); p.addLine(to: CGPoint(x: r.maxX, y: r.maxY)); p.addLine(to: CGPoint(x: r.maxX - c, y: r.maxY))
+            p.move(to: CGPoint(x: r.minX + c, y: r.maxY)); p.addLine(to: CGPoint(x: r.minX, y: r.maxY)); p.addLine(to: CGPoint(x: r.minX, y: r.maxY - c))
+            p.lineWidth = 2.0
+            p.lineCapStyle = .round
+            p.stroke()
+        }
+    }
+}

@@ -7,6 +7,8 @@ API_AVAILABLE(ios(15.2))
 @interface USBTransport : NSObject
 @property (nonatomic, copy, nullable) void (^onReady)(NSString *name);
 @property (nonatomic, copy, nullable) void (^onLost)(NSString *reason);
+@property (nonatomic, copy, nullable) void (^onMediaChanged)(void);
+@property (nonatomic, readonly) BOOL catalogReady;
 
 - (void)start;
 - (void)stop;

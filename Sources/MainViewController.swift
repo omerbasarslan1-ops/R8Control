@@ -15,6 +15,9 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     private let stage = UIView()
     private let picture = UIImageView()
     private let overlay = OverlayView(frame: .zero)
+    private let personOverlay = PersonOverlayView(frame: .zero)
+    private let personDetector = PersonAutoCapture()
+    private let haptic = UIImpactFeedbackGenerator(style: .medium)
     private let focusReticle = FocusReticleView(frame: .zero)
     private let histogram = HistogramView(frame: .zero)
     private let waveform = UIImageView()
@@ -36,6 +39,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     private var recordButton: ActionButton!
     private var lutButton: ActionButton!
     private var focusPullButton: ActionButton!
+    private var autoButton: ActionButton!
     private var showFocusPull = false
     private var hidden = false
     private var squeeze: CGFloat = 1
@@ -71,6 +75,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         if #available(iOS 13.0, *) { stage.layer.cornerCurve = .continuous }
         view.addSubview(stage)
         stage.addSubview(picture)
+        picture.addSubview(personOverlay)
         stage.addSubview(overlay)
         stage.addSubview(focusReticle)
 
@@ -115,6 +120,8 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         stage.addGestureRecognizer(doubleTap)
         stage.addGestureRecognizer(singleTap)
         stage.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(dragged(_:))))
+        stage.addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:))))
+        wirePersonAutoCapture()
 
         clock = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
         use(DemoCamera())
@@ -141,12 +148,15 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
 
     private func buildButtons() {
         lutButton = ActionButton("LUT\nOFF") { [weak self] in self?.presentLUTMenu() }
+        autoButton = ActionButton("AUTO\nOFF") { [weak self] in self?.cycleAutoCaptureMode() }
 
         tools.buttons = [
             ActionButton("CONNECT") { [weak self] in self?.chooseConnection() },
             lutButton,
             ActionButton("PRESETS") { [weak self] in self?.presentPresets() },
             ActionButton("CARD") { [weak self] in self?.presentCardBrowser() },
+            autoButton,
+            ActionButton("AUTO\nSET") { [weak self] in self?.presentAutoCaptureSettings() },
             cycle("ZEBRA", [("OFF", 0), ("70%", 70), ("95%", 95), ("100%", 100)]) { [weak self] in self?.assists.zebra = $0 },
             toggle("PEAKING") { [weak self] in self?.assists.peaking.toggle(); return self?.assists.peaking ?? false },
             toggle("FALSE\nCOLOR") { [weak self] in self?.assists.falseColor.toggle(); return self?.assists.falseColor ?? false },
@@ -194,6 +204,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
 
         recordButton = ActionButton("● REC") { [weak self] in
             guard let s = self else { return }
+            s.haptic.impactOccurred()
             s.camera?.setRecording(!s.recording)
         }
         recordButton.setTitleColor(UIColor(red: 1.0, green: 0.28, blue: 0.28, alpha: 1), for: .normal)
@@ -208,7 +219,10 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
 
         actions.buttons = [
             recordButton,
-            ActionButton("PHOTO") { [weak self] in self?.camera?.takePhoto() },
+            ActionButton("PHOTO") { [weak self] in
+                self?.haptic.impactOccurred()
+                self?.camera?.takePhoto()
+            },
             ActionButton("AF") { [weak self] in
                 self?.camera?.autofocus()
                 if let s = self { s.focusReticle.show(at: CGPoint(x: s.stage.bounds.midX, y: s.stage.bounds.midY)) }
@@ -510,6 +524,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     // MARK: Connection
     private func use(_ next: Camera) {
         stopFocusPull()
+        personDetector.resetState()
         camera?.disconnect()
         states = [:]
         openSetting = nil
@@ -563,6 +578,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     func cameraRecording(_ on: Bool) {
         guard on != recording else { return }
         recording = on
+        personDetector.notifyExternalRecordingState(on)
         recordStart = on ? Date() : nil
         recordButton.setTitle(on ? "■ STOP" : "● REC", for: .normal)
         recordButton.isOn = on
@@ -590,6 +606,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
                 self.frames += 1
                 self.lastImage = original
                 self.recorder.append(original)
+                self.personDetector.process(cgImage: original)
                 self.picture.image = UIImage(cgImage: r.image)
                 if let bins = r.histogram { self.histogram.bins = bins }
                 if let wave = r.waveform { self.waveform.image = UIImage(cgImage: wave) }
@@ -675,8 +692,8 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
 
         picker.frame = CGRect(x: settingsBar.frame.minX, y: settingsBar.frame.minY - 44,
                               width: settingsBar.frame.width, height: 38)
-        let pullY = picker.isHidden ? settingsBar.frame.minY - 70 : picker.frame.minY - 70
-        focusPullBar.frame = CGRect(x: settingsBar.frame.minX, y: max(video.minY + 8, pullY),
+        let pullAnchorY = picker.isHidden ? settingsBar.frame.minY : picker.frame.minY
+        focusPullBar.frame = CGRect(x: settingsBar.frame.minX, y: max(video.minY + 8, pullAnchorY - 70),
                                     width: settingsBar.frame.width, height: 64)
 
         stage.frame = video
@@ -694,6 +711,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         if size.height > box.height { size = CGSize(width: box.height * aspect, height: box.height) }
         picture.transform = .identity
         picture.bounds = CGRect(origin: .zero, size: size)
+        personOverlay.frame = picture.bounds
         let limitX = size.width * (zoom - 1) / 2, limitY = size.height * (zoom - 1) / 2
         pan.x = min(max(pan.x, -limitX), limitX)
         pan.y = min(max(pan.y, -limitY), limitY)
@@ -739,5 +757,97 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         pan.y += t.y
         g.setTranslation(.zero, in: stage)
         layoutPicture()
+    }
+
+    // MARK: Experimental Auto-Capture (Person Detection)
+    private func wirePersonAutoCapture() {
+        personDetector.onDetections = { [weak self] boxes in
+            self?.personOverlay.normalizedBoxes = boxes
+        }
+        personDetector.onTriggerPhoto = { [weak self] in
+            guard let self = self else { return }
+            self.haptic.impactOccurred()
+            self.camera?.takePhoto()
+        }
+        personDetector.onTriggerVideo = { [weak self] start in
+            guard let self = self else { return }
+            if start && !self.recording {
+                self.haptic.impactOccurred()
+                self.camera?.setRecording(true)
+            } else if !start && self.recording {
+                self.haptic.impactOccurred()
+                self.camera?.setRecording(false)
+            }
+        }
+        personDetector.onStateText = { [weak self] text in
+            guard let self = self, self.personDetector.mode != .off, let text = text else { return }
+            self.status.text = text
+        }
+    }
+
+    private func cycleAutoCaptureMode() {
+        let next: AutoCaptureMode
+        switch personDetector.mode {
+        case .off: next = .photo
+        case .photo: next = .video
+        case .video: next = .off
+        }
+        personDetector.mode = next
+        autoButton.setTitle("AUTO\n\(next.rawValue)", for: .normal)
+        autoButton.isOn = (next != .off)
+        haptic.impactOccurred()
+        status.text = next == .off ? "Auto-capture off" : "Auto-capture: \(next.rawValue) (experimental)"
+    }
+
+    private func presentAutoCaptureSettings() {
+        let sheet = UIAlertController(
+            title: "Auto-Capture Settings (Beta)",
+            message: "Mode: \(personDetector.mode.rawValue) • Boxes: \(personDetector.showOverlay ? "ON" : "OFF")",
+            preferredStyle: .actionSheet
+        )
+        sheet.addAction(UIAlertAction(title: "Sensitivity: High (small/far person)", style: .default) { [weak self] _ in
+            self?.personDetector.minAreaFraction = 0.02
+            self?.personDetector.minConfidence = 0.45
+            self?.status.text = "Auto sensitivity: HIGH"
+        })
+        sheet.addAction(UIAlertAction(title: "Sensitivity: Medium (balanced)", style: .default) { [weak self] _ in
+            self?.personDetector.minAreaFraction = 0.04
+            self?.personDetector.minConfidence = 0.55
+            self?.status.text = "Auto sensitivity: MED"
+        })
+        sheet.addAction(UIAlertAction(title: "Sensitivity: Low (close subject)", style: .default) { [weak self] _ in
+            self?.personDetector.minAreaFraction = 0.09
+            self?.personDetector.minConfidence = 0.65
+            self?.status.text = "Auto sensitivity: LOW"
+        })
+        for sec in [2, 4, 8] {
+            sheet.addAction(UIAlertAction(title: "Photo cooldown / Video grace: \(sec)s", style: .default) { [weak self] _ in
+                self?.personDetector.photoCooldown = TimeInterval(sec)
+                self?.personDetector.videoExitGrace = TimeInterval(sec)
+                self?.status.text = "Auto timer set to \(sec)s"
+            })
+        }
+        let boxTitle = personDetector.showOverlay ? "Hide Detection Boxes" : "Show Detection Boxes"
+        sheet.addAction(UIAlertAction(title: boxTitle, style: .default) { [weak self] _ in
+            guard let self = self else { return }
+            self.personDetector.showOverlay.toggle()
+            if !self.personDetector.showOverlay { self.personOverlay.normalizedBoxes = [] }
+        })
+        sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        if let pop = sheet.popoverPresentationController {
+            pop.sourceView = autoButton
+            pop.sourceRect = autoButton.bounds
+        }
+        present(sheet, animated: true)
+    }
+
+    @objc private func pinched(_ g: UIPinchGestureRecognizer) {
+        if g.state == .changed || g.state == .began {
+            let nextZoom = max(1.0, min(4.0, zoom * g.scale))
+            g.scale = 1.0
+            zoom = nextZoom
+            if zoom <= 1.02 { pan = .zero }
+            layoutPicture()
+        }
     }
 }

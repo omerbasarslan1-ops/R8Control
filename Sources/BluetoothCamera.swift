@@ -3,6 +3,7 @@ import CoreBluetooth
 /// Acts like Canon's BR-E1 remote: shutter and record only, no picture.
 final class BluetoothCamera: NSObject, Camera, CBCentralManagerDelegate, CBPeripheralDelegate {
     weak var delegate: CameraDelegate?
+    var onCardMediaUpdated: (() -> Void)?
     private let service = CBUUID(string: "00050000-0000-1000-0000-D8492FFFA821")
     private let pairing = CBUUID(string: "00050002-0000-1000-0000-D8492FFFA821")
     private let control = CBUUID(string: "00050003-0000-1000-0000-D8492FFFA821")

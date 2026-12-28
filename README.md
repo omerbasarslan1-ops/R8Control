@@ -1,18 +1,26 @@
-# R8 Control v0.2
+# R8 Control v2
 
 Canon EOS R8 monitor and remote control app for iOS (USB PTP, Wi-Fi CCAPI, Bluetooth BR-E1, and Demo mode).
 
-## What's New in v0.2
-- **Fixed USB recording detection (`0xD1B8`)**: Only marks recording active when the camera reports `4` (active card recording), preventing false auto-REC indicators on standby.
-- **Improved USB video recording**: Ensures SD card capture target (`0xD11C`) before starting recording and shows exact PTP error codes when refused.
-- **iPhone 13 tally indicator**: Replaced the boxy screen-edge border with a rounded stage tally border and pulsing top-bar `REC 00:00:00` pill inside the safe area.
-- **Framerate / Movie Size control**: Added `FPS` to the camera settings bar (`0xD1BB` over USB, `moviesize` over CCAPI).
-- **Tap to Focus (Touch AF)**: Single tap anywhere on the image focuses at that point with an animated corner-bracket reticle (`0x915B` Touch AF over USB). Double tap or tap `HUD` to toggle full screen.
-- **Smoother animations**: Spring press feedback, animated picker/HUD/focus-pull drawers, and smooth zoom/desqueeze transitions.
-- **C-Log3 / 3D `.cube` LUT preview**: Built-in `C-Log3→709` preview LUT plus `.cube` file import (saved locally) and intensity control, processed on GPU via Core Image while keeping exposure scopes honest.
-- **Card Browser**: Browse photos and video clips on USB (`ImageCaptureCore`) or Wi-Fi (CCAPI), filter by type, preview thumbnails, save to Photos, or share.
-- **Focus Pull (A↔B)**: Save relative Focus Point A and B, choose speed (`SLOW`/`MED`/`FAST`), and smoothly rack focus between them with a live progress bar.
-- **Saved Presets**: Built-in and custom presets for Video, Photo, and Anamorphic setups (saves camera settings, desqueeze, guides, scopes, and LUT).
+## What's New in v2 (built on top of `v0.2` without modifying `main` or `v0.2`)
+- **Camera Busy (`0x2019`) fix (`USBCamera.swift`, `WiFiCamera.swift`)**:
+  - Added a priority PTP command queue so user actions (`REC`, `PHOTO`, `Touch AF`, settings) run ahead of queued live-view polls.
+  - Added automatic exponential-backoff retries on `0x2019` (`DeviceBusy`) over USB and retry on HTTP `503` over Wi-Fi CCAPI.
+  - Added a 4.5s USB watchdog timeout so a stalled command can never lock the queue permanently.
+  - Added deduplication for queued `viewFinder` polls, smart backoff while busy, and human-readable PTP error descriptions.
+- **Card Browser Media fix (`USBTransport.h/.m`, `USBCamera.swift`, `WiFiCamera.swift`, `CardBrowserViewController.swift`)**:
+  - Implemented `deviceDidBecomeReadyWithCompleteContentCatalog:`, `didAddItems:`, `didRemoveItems:`, and `didRenameItems:` callbacks so USB media refreshes automatically as soon as the camera finishes scanning the SD card.
+  - Added recursive folder traversal over `mediaFiles` / `contents` and preserved active file identifier mappings so thumbnails and downloads never cancel each other.
+  - Fixed Wi-Fi CCAPI `/contents/sd` browsing to scan **all** SD card folders (not just the last folder) with deduplication.
+  - Added a live activity indicator spinner while scanning.
+- **Experimental: Person Auto-Capture (`Sources/PersonDetector.swift`)**:
+  - On-device Apple `Vision` detection (`VNDetectHumanRectanglesRequest` on iOS 13+, `VNDetectFaceRectanglesRequest` fallback on iOS 12).
+  - Toggle between `AUTO OFF`, `AUTO PHOTO`, and `AUTO VIDEO` in the toolbar, with `AUTO SET` for sensitivity (`HIGH`/`MED`/`LOW`), cooldown/grace timer (`2s`/`4s`/`8s`), and translucent corner-bracket detection boxes.
+  - Photo mode triggers a shot after stable confirmation frames and respects cooldown; Video mode starts `REC` on entry and stops after the exit grace period.
+- **Overall UX & Bug Fixes**:
+  - Added pinch-to-zoom (`1x–4x`) on the live view stage.
+  - Added subtle haptic feedback on `REC`, `PHOTO`, and auto-capture triggers.
+  - Fixed `FocusPullBar` anchor positioning when the setting picker is open/closed.
 
 ## Build the `.ipa`
-Push to `main` (or trigger manually in **Actions → Build IPA**), download `R8Control-ipa`, unzip `R8Control.ipa`, and install with Sideloadly.
+Push to `v2` (or trigger manually in **Actions → Build IPA**), download `R8Control-ipa`, unzip `R8Control.ipa`, and install with Sideloadly.

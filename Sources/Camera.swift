@@ -40,6 +40,7 @@ protocol CameraDelegate: AnyObject {
 /// All methods and callbacks run on the main queue.
 protocol Camera: AnyObject {
     var delegate: CameraDelegate? { get set }
+    var onCardMediaUpdated: (() -> Void)? { get set }
     func connect()
     func disconnect()
     func set(_ setting: Setting, to option: String)
@@ -79,6 +80,7 @@ extension Camera {
 /// Moving test picture, so every tool can be tried without a camera.
 final class DemoCamera: Camera {
     weak var delegate: CameraDelegate?
+    var onCardMediaUpdated: (() -> Void)?
     private var timer: Timer?
     private var t: CGFloat = 0
     private var paused = false

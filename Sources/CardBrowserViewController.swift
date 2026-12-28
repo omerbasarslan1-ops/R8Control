@@ -14,6 +14,7 @@ final class CardBrowserViewController: UIViewController, UICollectionViewDataSou
     private let refreshButton = ActionButton("REFRESH") {}
     private let segment = UISegmentedControl(items: ["ALL", "PHOTOS", "VIDEOS"])
     private let messageLabel = UILabel()
+    private let spinner = UIActivityIndicatorView(style: .white)
     private let progressBar = UIProgressView(progressViewStyle: .bar)
     private var collection: UICollectionView!
 
@@ -72,15 +73,18 @@ final class CardBrowserViewController: UIViewController, UICollectionViewDataSou
         header.addSubview(titleLabel)
         header.addSubview(refreshButton)
         header.addSubview(closeButton)
-        [header, segment, progressBar, messageLabel, collection].forEach { view.addSubview($0) }
+        spinner.hidesWhenStopped = true
+        [header, segment, progressBar, messageLabel, spinner, collection].forEach { view.addSubview($0) }
 
         camera.pauseLiveView()
+        camera.onCardMediaUpdated = { [weak self] in self?.loadMedia() }
         loadMedia()
     }
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         if isBeingDismissed {
+            camera.onCardMediaUpdated = nil
             camera.resumeLiveView()
             onDismiss?()
         }
@@ -99,13 +103,16 @@ final class CardBrowserViewController: UIViewController, UICollectionViewDataSou
         let listTop = progressBar.frame.maxY + 6
         collection.frame = CGRect(x: area.minX, y: listTop, width: area.width, height: area.maxY - listTop)
         messageLabel.frame = CGRect(x: area.minX + 24, y: listTop + 40, width: area.width - 48, height: 60)
+        spinner.center = CGPoint(x: area.midX, y: messageLabel.frame.maxY + 24)
     }
 
     private func loadMedia() {
         messageLabel.isHidden = false
         messageLabel.text = "Scanning camera card…"
+        spinner.startAnimating()
         camera.listCardMedia { [weak self] items, note in
             guard let self = self else { return }
+            self.spinner.stopAnimating()
             self.allItems = items
             self.applyFilter()
             if items.isEmpty {
