@@ -1,6 +1,7 @@
 import UIKit
 
 final class ActionButton: UIButton {
+    var itemID: String = ""
     var onTap: (() -> Void)?
     var isOn = false {
         didSet {
@@ -11,8 +12,29 @@ final class ActionButton: UIButton {
         }
     }
 
+    var isJiggling = false {
+        didSet {
+            guard isJiggling != oldValue else { return }
+            if isJiggling {
+                let anim = CAKeyframeAnimation(keyPath: "transform.rotation.z")
+                let angle: Double = 0.032
+                anim.values = [-angle, angle, -angle]
+                anim.duration = 0.24
+                anim.repeatCount = .infinity
+                anim.timeOffset = Double(arc4random_uniform(100)) / 400.0
+                anim.isAdditive = true
+                layer.add(anim, forKey: "jiggle")
+                layer.borderColor = UIColor(red: 1.0, green: 0.72, blue: 0.22, alpha: 0.72).cgColor
+            } else {
+                layer.removeAnimation(forKey: "jiggle")
+                layer.borderColor = isOn ? UIColor(white: 1, alpha: 0.35).cgColor : UIColor(white: 1, alpha: 0.10).cgColor
+            }
+        }
+    }
+
     override var isHighlighted: Bool {
         didSet {
+            guard !isJiggling else { return }
             UIView.animate(withDuration: 0.12, delay: 0, usingSpringWithDamping: 0.72, initialSpringVelocity: 0.8,
                            options: [.allowUserInteraction, .beginFromCurrentState], animations: {
                 self.transform = self.isHighlighted ? CGAffineTransform(scaleX: 0.93, y: 0.93) : .identity
@@ -21,17 +43,19 @@ final class ActionButton: UIButton {
         }
     }
 
-    convenience init(_ title: String, _ action: @escaping () -> Void) {
+    convenience init(_ title: String, id: String = "", _ action: @escaping () -> Void) {
         self.init(type: .custom)
+        self.itemID = id.isEmpty ? title : id
         self.onTap = action
         setTitle(title, for: .normal)
         setTitleColor(.white, for: .normal)
-        titleLabel?.font = UIFont.systemFont(ofSize: 11.5, weight: .bold)
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        titleLabel?.font = UIFont.systemFont(ofSize: isPad ? 13.0 : 11.5, weight: .bold)
         titleLabel?.numberOfLines = 2
         titleLabel?.textAlignment = .center
         titleLabel?.adjustsFontSizeToFitWidth = true
-        titleLabel?.minimumScaleFactor = 0.75
-        layer.cornerRadius = 10
+        titleLabel?.minimumScaleFactor = 0.72
+        layer.cornerRadius = isPad ? 12 : 10
         layer.borderWidth = 1
         backgroundColor = UIColor(white: 0.14, alpha: 0.85)
         layer.borderColor = UIColor(white: 1, alpha: 0.10).cgColor
@@ -39,20 +63,140 @@ final class ActionButton: UIButton {
         addTarget(self, action: #selector(tapped), for: .touchUpInside)
     }
 
-    @objc private func tapped() { onTap?() }
+    @objc private func tapped() {
+        guard !isJiggling else { return }
+        onTap?()
+    }
 }
 
-/// A scrolling row or column of equally sized buttons.
+/// A scrolling row or column of equally sized buttons with optional iOS-style jiggle & drag reordering.
 final class ButtonStrip: UIScrollView {
     var vertical = false
     var itemSize = CGSize(width: 74, height: 42)
     var spacing: CGFloat = 6
+    var reorderEnabled = false
+    var isEditingOrder = false {
+        didSet {
+            buttons.forEach { $0.isJiggling = isEditingOrder && reorderEnabled }
+            if !isEditingOrder { finishDragging() }
+        }
+    }
+    var onEnterEditMode: (() -> Void)?
+    var onOrderChanged: (([String]) -> Void)?
+
+    private var draggingButton: ActionButton?
+    private var draggingIndex: Int?
+    private let haptic = UIImpactFeedbackGenerator(style: .light)
+
     var buttons: [ActionButton] = [] {
         didSet {
             oldValue.forEach { $0.removeFromSuperview() }
-            buttons.forEach { addSubview($0) }
+            for b in buttons {
+                addSubview(b)
+                b.isJiggling = isEditingOrder && reorderEnabled
+                if reorderEnabled {
+                    attachDragRecognizerIfNeeded(to: b)
+                }
+            }
             setNeedsLayout()
         }
+    }
+
+    private func attachDragRecognizerIfNeeded(to button: ActionButton) {
+        if button.gestureRecognizers?.contains(where: { $0 is UILongPressGestureRecognizer }) == true {
+            return
+        }
+        let lp = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPress(_:)))
+        lp.minimumPressDuration = 0.40
+        lp.allowableMovement = 28
+        button.addGestureRecognizer(lp)
+    }
+
+    @objc private func handleLongPress(_ g: UILongPressGestureRecognizer) {
+        guard reorderEnabled, let btn = g.view as? ActionButton else { return }
+        let loc = g.location(in: self)
+
+        switch g.state {
+        case .began:
+            if !isEditingOrder {
+                isEditingOrder = true
+                onEnterEditMode?()
+            }
+            haptic.impactOccurred()
+            draggingButton = btn
+            draggingIndex = buttons.firstIndex(where: { $0 === btn })
+            btn.isJiggling = false
+            bringSubviewToFront(btn)
+            UIView.animate(withDuration: 0.16, delay: 0, usingSpringWithDamping: 0.72, initialSpringVelocity: 0.6,
+                           options: [.allowUserInteraction], animations: {
+                btn.transform = CGAffineTransform(scaleX: 1.12, y: 1.12)
+                btn.alpha = 0.92
+                btn.layer.shadowColor = UIColor.black.cgColor
+                btn.layer.shadowOpacity = 0.55
+                btn.layer.shadowRadius = 8
+                btn.layer.shadowOffset = CGSize(width: 0, height: 4)
+            }, completion: nil)
+
+        case .changed:
+            guard let active = draggingButton, let fromIdx = draggingIndex else { return }
+            active.center = vertical
+                ? CGPoint(x: bounds.width / 2, y: loc.y)
+                : CGPoint(x: loc.x, y: bounds.height / 2)
+
+            let strideLen = (vertical ? itemSize.height : itemSize.width) + spacing
+            let rawPos = vertical ? loc.y : loc.x
+            let targetIdx = max(0, min(buttons.count - 1, Int(rawPos / max(1, strideLen))))
+
+            if targetIdx != fromIdx {
+                let moved = buttons.remove(at: fromIdx)
+                buttons.insert(moved, at: targetIdx)
+                draggingIndex = targetIdx
+                haptic.impactOccurred()
+                UIView.animate(withDuration: 0.22, delay: 0, usingSpringWithDamping: 0.80, initialSpringVelocity: 0.5,
+                               options: [.allowUserInteraction], animations: {
+                    self.layoutButtons(excluding: active)
+                }, completion: nil)
+            }
+
+        case .ended, .cancelled, .failed:
+            finishDragging()
+            let ids = buttons.map { $0.itemID }
+            onOrderChanged?(ids)
+
+        default:
+            break
+        }
+    }
+
+    private func finishDragging() {
+        guard let active = draggingButton else { return }
+        draggingButton = nil
+        draggingIndex = nil
+        UIView.animate(withDuration: 0.22, delay: 0, usingSpringWithDamping: 0.78, initialSpringVelocity: 0.6,
+                       options: [.allowUserInteraction], animations: {
+            active.transform = .identity
+            active.alpha = 1.0
+            active.layer.shadowOpacity = 0
+            self.layoutButtons(excluding: nil)
+        }) { _ in
+            active.isJiggling = self.isEditingOrder && self.reorderEnabled
+        }
+    }
+
+    private func layoutButtons(excluding: ActionButton?) {
+        var offset: CGFloat = 0
+        for b in buttons {
+            let targetFrame = vertical
+                ? CGRect(x: 0, y: offset, width: bounds.width, height: itemSize.height)
+                : CGRect(x: offset, y: 0, width: itemSize.width, height: bounds.height)
+            if b !== excluding {
+                b.frame = targetFrame
+            }
+            offset += (vertical ? itemSize.height : itemSize.width) + spacing
+        }
+        contentSize = vertical
+            ? CGSize(width: bounds.width, height: max(0, offset - spacing))
+            : CGSize(width: max(0, offset - spacing), height: bounds.height)
     }
 
     override func layoutSubviews() {
@@ -61,17 +205,7 @@ final class ButtonStrip: UIScrollView {
         showsVerticalScrollIndicator = false
         alwaysBounceHorizontal = !vertical
         alwaysBounceVertical = vertical
-        var offset: CGFloat = 0
-        for b in buttons {
-            if vertical {
-                b.frame = CGRect(x: 0, y: offset, width: bounds.width, height: itemSize.height)
-                offset += itemSize.height + spacing
-            } else {
-                b.frame = CGRect(x: offset, y: 0, width: itemSize.width, height: bounds.height)
-                offset += itemSize.width + spacing
-            }
-        }
-        contentSize = vertical ? CGSize(width: bounds.width, height: offset) : CGSize(width: offset, height: bounds.height)
+        layoutButtons(excluding: draggingButton)
     }
 }
 
@@ -380,5 +514,58 @@ final class PersonOverlayView: UIView {
             p.lineCapStyle = .round
             p.stroke()
         }
+    }
+}
+
+/// Minimal low-glare telemetry strip rendered inside top/bottom letterbox black bars in Clean Feed mode.
+final class CleanFeedTelemetryView: UIView {
+    private let dot = UIView()
+    private let textLabel = UILabel()
+    private let bgPill = UIView()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        alpha = 0
+
+        bgPill.backgroundColor = UIColor(white: 0, alpha: 0.45)
+        bgPill.layer.cornerRadius = 8
+        if #available(iOS 13.0, *) { bgPill.layer.cornerCurve = .continuous }
+        addSubview(bgPill)
+
+        dot.layer.cornerRadius = 3.5
+        dot.backgroundColor = UIColor(red: 0.92, green: 0.16, blue: 0.18, alpha: 1)
+        dot.isHidden = true
+        addSubview(dot)
+
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        textLabel.font = UIFont.monospacedDigitSystemFont(ofSize: isPad ? 13.0 : 10.5, weight: .semibold)
+        textLabel.textColor = UIColor(white: 0.92, alpha: 0.90)
+        textLabel.textAlignment = .center
+        textLabel.adjustsFontSizeToFitWidth = true
+        textLabel.minimumScaleFactor = 0.72
+        addSubview(textLabel)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let h = bounds.height
+        let textW = min(bounds.width - 16, max(120, bounds.width - 20))
+        textLabel.frame = CGRect(x: (bounds.width - textW) / 2, y: 0, width: textW, height: h)
+        let needed = min(bounds.width - 4, textLabel.sizeThatFits(CGSize(width: bounds.width, height: h)).width + (dot.isHidden ? 20 : 34))
+        bgPill.frame = CGRect(x: (bounds.width - needed) / 2, y: (h - 20) / 2, width: needed, height: 20)
+        dot.frame = CGRect(x: bgPill.frame.minX + 8, y: (h - 7) / 2, width: 7, height: 7)
+    }
+
+    func update(text: String, showRecDot: Bool, insideBlackBar: Bool) {
+        textLabel.text = text
+        dot.isHidden = !showRecDot
+        bgPill.alpha = insideBlackBar ? 0.0 : 1.0
+        textLabel.textColor = showRecDot
+            ? UIColor(red: 1.0, green: 0.85, blue: 0.85, alpha: 0.95)
+            : UIColor(white: 0.88, alpha: 0.86)
+        setNeedsLayout()
     }
 }

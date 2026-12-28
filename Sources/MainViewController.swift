@@ -25,6 +25,10 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     private let recPill = RecordingPillView(frame: .zero)
     private let timeLabel = UILabel()
     private let hudToggleButton = ActionButton("HUD") {}
+    private let doneEditButton = ActionButton("DONE") {}
+    private let cleanTopBar = CleanFeedTelemetryView(frame: .zero)
+    private let cleanBottomBar = CleanFeedTelemetryView(frame: .zero)
+    private var editingLayout = false
     private let focusPullBar = FocusPullBar(frame: .zero)
 
     private let tools = ButtonStrip()
@@ -101,9 +105,19 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         hudToggleButton.titleLabel?.font = UIFont.systemFont(ofSize: 10.5, weight: .bold)
         view.addSubview(hudToggleButton)
 
+        doneEditButton.onTap = { [weak self] in self?.setEditingLayout(false) }
+        doneEditButton.backgroundColor = UIColor(red: 1.0, green: 0.56, blue: 0.10, alpha: 0.95)
+        doneEditButton.isHidden = true
+        doneEditButton.alpha = 0
+        view.addSubview(doneEditButton)
+
+        view.addSubview(cleanTopBar)
+        view.addSubview(cleanBottomBar)
+
         tools.vertical = true
         actions.vertical = true
         [tools, actions, settingsBar, picker, focusPullBar].forEach { view.addSubview($0) }
+        wireReorderableStrips()
         picker.isHidden = true
         picker.alpha = 0
         focusPullBar.isHidden = true
@@ -150,7 +164,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         lutButton = ActionButton("LUT\nOFF") { [weak self] in self?.presentLUTMenu() }
         autoButton = ActionButton("AUTO\nOFF") { [weak self] in self?.cycleAutoCaptureMode() }
 
-        tools.buttons = [
+        let defaultToolButtons: [ActionButton] = [
             ActionButton("CONNECT") { [weak self] in self?.chooseConnection() },
             lutButton,
             ActionButton("PRESETS") { [weak self] in self?.presentPresets() },
@@ -201,6 +215,8 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
             },
             toggle("MONO") { [weak self] in self?.assists.mono.toggle(); return self?.assists.mono ?? false }
         ]
+        assignDefaultIDs(defaultToolButtons, prefix: "tool")
+        tools.buttons = applySavedOrder(defaultToolButtons, key: "r8.order.tools")
 
         recordButton = ActionButton("● REC") { [weak self] in
             guard let s = self else { return }
@@ -217,7 +233,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
             self.focusPullBar.update(current: self.focusPos, pointA: self.focusPointA, pointB: self.focusPointB, moving: self.focusPullTimer != nil)
         }
 
-        actions.buttons = [
+        let defaultActionButtons: [ActionButton] = [
             recordButton,
             ActionButton("PHOTO") { [weak self] in
                 self?.haptic.impactOccurred()
@@ -245,6 +261,8 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
                 DispatchQueue.main.asyncAfter(deadline: .now() + 10) { self?.camera?.takePhoto() }
             }
         ]
+        assignDefaultIDs(defaultActionButtons, prefix: "action")
+        actions.buttons = applySavedOrder(defaultActionButtons, key: "r8.order.actions")
         rebuildSettings()
     }
 
@@ -271,9 +289,11 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     }
 
     private func rebuildSettings() {
-        settingsBar.itemSize = CGSize(width: 86, height: 46)
-        settingsBar.buttons = Setting.allCases.map { s in
-            let b = ActionButton("\(s.title)\n\(states[s]?.current ?? "--")") { [weak self] in
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        settingsBar.itemSize = CGSize(width: isPad ? 104 : 86, height: isPad ? 54 : 46)
+        let ordered = orderedSettings()
+        settingsBar.buttons = ordered.map { s in
+            let b = ActionButton("\(s.title)\n\(states[s]?.current ?? "--")", id: s.rawValue) { [weak self] in
                 guard let me = self else { return }
                 me.openSetting = me.openSetting == s ? nil : s
                 me.rebuildSettings()
@@ -393,6 +413,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
                 self.selectLUT(LUTManager.offName)
             })
         }
+        sheet.addAction(UIAlertAction(title: "Reset Button Layout", style: .destructive) { [weak self] _ in self?.resetButtonOrders() })
         sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         if let pop = sheet.popoverPresentationController {
             pop.sourceView = lutButton
@@ -573,6 +594,8 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         states[setting] = state
         rebuildSettings()
         if openSetting == setting { rebuildPicker() }
+        let elapsed = recordStart.map { max(0, Int(Date().timeIntervalSince($0))) } ?? 0
+        updateCleanFeedTelemetry(elapsed: elapsed)
     }
 
     func cameraRecording(_ on: Bool) {
@@ -651,56 +674,81 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         let level = UIDevice.current.batteryLevel
         if level >= 0 { text += "  🔋\(Int(level * 100))%" }
         timeLabel.text = text
+        updateCleanFeedTelemetry(elapsed: elapsed)
     }
 
-    // MARK: Layout (iPhone 13 safe-area friendly)
+    // MARK: Layout (Adaptive for iPhone, iPad, Portrait & Landscape)
+    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        coordinator.animate(alongsideTransition: { _ in
+            self.view.setNeedsLayout()
+            self.view.layoutIfNeeded()
+        }, completion: nil)
+    }
+
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
         let area = view.bounds.inset(by: view.safeAreaInsets)
         let landscape = area.width > area.height
-        let side: CGFloat = 72
-        let topBarH: CGFloat = 24
+        let side: CGFloat = isPad ? 96 : 72
+        let topBarH: CGFloat = isPad ? 32 : 24
+        let settingsH: CGFloat = isPad ? 54 : 46
+        let toolH: CGFloat = isPad ? 50 : 44
+        let actionH: CGFloat = isPad ? 56 : 50
 
-        hudToggleButton.frame = CGRect(x: area.maxX - 48, y: area.minY + 1, width: 42, height: 22)
-        timeLabel.frame = CGRect(x: area.maxX - 150, y: area.minY + 2, width: 96, height: 20)
-        recPill.frame = CGRect(x: timeLabel.frame.minX - 114, y: area.minY + 1, width: 108, height: 22)
-        let statusMaxW = max(100, (recording ? recPill.frame.minX : timeLabel.frame.minX) - area.minX - 12)
-        status.frame = CGRect(x: area.minX + 8, y: area.minY + 2, width: statusMaxW, height: 20)
+        hudToggleButton.frame = CGRect(x: area.maxX - (isPad ? 58 : 48), y: area.minY + 1, width: isPad ? 52 : 42, height: topBarH - 2)
+        doneEditButton.frame = CGRect(x: hudToggleButton.frame.minX - (isPad ? 68 : 58), y: area.minY + 1, width: isPad ? 62 : 52, height: topBarH - 2)
+        let rightAnchorX = editingLayout ? doneEditButton.frame.minX - 6 : hudToggleButton.frame.minX - 6
+        let timeW: CGFloat = isPad ? 116 : 96
+        timeLabel.frame = CGRect(x: rightAnchorX - timeW, y: area.minY + 2, width: timeW, height: topBarH - 4)
+        recPill.frame = CGRect(x: timeLabel.frame.minX - (isPad ? 122 : 112), y: area.minY + 1, width: isPad ? 116 : 106, height: topBarH - 2)
+        let statusRight = recording ? recPill.frame.minX : timeLabel.frame.minX
+        let statusMaxW = max(80, statusRight - area.minX - 12)
+        status.frame = CGRect(x: area.minX + 8, y: area.minY + 2, width: statusMaxW, height: topBarH - 4)
 
         tools.vertical = landscape
         actions.vertical = landscape
-        tools.itemSize = CGSize(width: 70, height: 42)
-        actions.itemSize = CGSize(width: 70, height: 46)
+        tools.itemSize = CGSize(width: isPad ? 90 : 70, height: isPad ? 48 : 42)
+        actions.itemSize = CGSize(width: isPad ? 90 : 70, height: isPad ? 52 : 46)
 
         let video: CGRect
         if landscape {
             tools.frame = CGRect(x: area.minX + 4, y: area.minY + topBarH + 4, width: side, height: area.height - topBarH - 8)
             actions.frame = CGRect(x: area.maxX - side - 4, y: area.minY + topBarH + 4, width: side, height: area.height - topBarH - 8)
-            settingsBar.frame = CGRect(x: area.minX + side + 12, y: area.maxY - 50, width: area.width - 2 * side - 24, height: 46)
+            settingsBar.frame = CGRect(x: area.minX + side + 12, y: area.maxY - settingsH - 4, width: area.width - 2 * side - 24, height: settingsH)
             video = hidden ? area
-                : CGRect(x: area.minX + side + 12, y: area.minY + topBarH + 4, width: area.width - 2 * side - 24, height: area.height - topBarH - 60)
+                : CGRect(x: area.minX + side + 12, y: area.minY + topBarH + 4, width: area.width - 2 * side - 24, height: area.height - topBarH - settingsH - 14)
         } else {
-            let h = min(area.width * 0.72, area.height * 0.50)
+            let maxHFactor: CGFloat = isPad ? 0.58 : 0.50
+            let wFactor: CGFloat = isPad ? 0.72 : 0.72
+            let h = min(area.width * wFactor, area.height * maxHFactor)
             video = hidden ? area : CGRect(x: area.minX + 6, y: area.minY + topBarH + 6, width: area.width - 12, height: h)
             let bottomSpace = area.maxY - video.maxY
             let rowGap: CGFloat = bottomSpace > 210 ? 10 : 6
-            let ySettings = min(area.maxY - 156, video.maxY + max(12, bottomSpace - 164))
-            settingsBar.frame = CGRect(x: area.minX + 6, y: ySettings, width: area.width - 12, height: 46)
-            tools.frame = CGRect(x: area.minX + 6, y: settingsBar.frame.maxY + rowGap, width: area.width - 12, height: 44)
-            actions.frame = CGRect(x: area.minX + 6, y: tools.frame.maxY + rowGap, width: area.width - 12, height: 50)
+            let controlsTotal = settingsH + toolH + actionH + rowGap * 2
+            let ySettings = min(area.maxY - controlsTotal - 6, video.maxY + max(10, bottomSpace - controlsTotal - 10))
+            settingsBar.frame = CGRect(x: area.minX + 6, y: ySettings, width: area.width - 12, height: settingsH)
+            tools.frame = CGRect(x: area.minX + 6, y: settingsBar.frame.maxY + rowGap, width: area.width - 12, height: toolH)
+            actions.frame = CGRect(x: area.minX + 6, y: tools.frame.maxY + rowGap, width: area.width - 12, height: actionH)
         }
 
-        picker.frame = CGRect(x: settingsBar.frame.minX, y: settingsBar.frame.minY - 44,
-                              width: settingsBar.frame.width, height: 38)
+        picker.frame = CGRect(x: settingsBar.frame.minX, y: settingsBar.frame.minY - (isPad ? 50 : 44),
+                              width: settingsBar.frame.width, height: isPad ? 44 : 38)
         let pullAnchorY = picker.isHidden ? settingsBar.frame.minY : picker.frame.minY
         focusPullBar.frame = CGRect(x: settingsBar.frame.minX, y: max(video.minY + 8, pullAnchorY - 70),
                                     width: settingsBar.frame.width, height: 64)
 
         stage.frame = video
-        stage.layer.cornerRadius = hidden ? 0 : 12
-        histogram.frame = CGRect(x: video.minX + 8, y: video.minY + 8, width: 128, height: 64)
-        waveform.frame = CGRect(x: video.maxX - 188, y: video.minY + 8, width: 180, height: 90)
+        stage.layer.cornerRadius = hidden ? 0 : (isPad ? 16 : 12)
+        let histW: CGFloat = isPad ? 176 : 128
+        let histH: CGFloat = isPad ? 88 : 64
+        let waveW: CGFloat = isPad ? 240 : 180
+        let waveH: CGFloat = isPad ? 120 : 90
+        histogram.frame = CGRect(x: video.minX + 8, y: video.minY + 8, width: histW, height: histH)
+        waveform.frame = CGRect(x: video.maxX - waveW - 8, y: video.minY + 8, width: waveW, height: waveH)
         layoutPicture()
+        layoutCleanFeedBars(area: area)
     }
 
     private func layoutPicture() {
@@ -735,12 +783,15 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     }
 
     @objc private func toggleHUD() {
+        if editingLayout { setEditingLayout(false) }
         hidden.toggle()
         let views: [UIView] = [tools, actions, settingsBar, status, timeLabel, hudToggleButton]
         if !hidden { views.forEach { $0.isHidden = false } }
         UIView.animate(withDuration: 0.24, delay: 0, usingSpringWithDamping: 0.88, initialSpringVelocity: 0.3,
                        options: [.allowUserInteraction], animations: {
             views.forEach { $0.alpha = self.hidden ? 0 : 1 }
+            self.cleanTopBar.alpha = self.hidden ? 1 : 0
+            self.cleanBottomBar.alpha = self.hidden ? 1 : 0
             self.view.setNeedsLayout()
             self.view.layoutIfNeeded()
         }) { _ in
@@ -849,5 +900,121 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
             if zoom <= 1.02 { pan = .zero }
             layoutPicture()
         }
+    }
+
+    // MARK: Jiggle Reorder Mode & Persistence
+    private func wireReorderableStrips() {
+        settingsBar.reorderEnabled = true
+        tools.reorderEnabled = true
+        actions.reorderEnabled = true
+
+        settingsBar.onEnterEditMode = { [weak self] in self?.setEditingLayout(true) }
+        tools.onEnterEditMode = { [weak self] in self?.setEditingLayout(true) }
+        actions.onEnterEditMode = { [weak self] in self?.setEditingLayout(true) }
+
+        settingsBar.onOrderChanged = { ids in UserDefaults.standard.set(ids, forKey: "r8.order.settings") }
+        tools.onOrderChanged = { ids in UserDefaults.standard.set(ids, forKey: "r8.order.tools") }
+        actions.onOrderChanged = { ids in UserDefaults.standard.set(ids, forKey: "r8.order.actions") }
+    }
+
+    private func setEditingLayout(_ on: Bool) {
+        editingLayout = on
+        settingsBar.isEditingOrder = on
+        tools.isEditingOrder = on
+        actions.isEditingOrder = on
+        setAnimatedVisibility(doneEditButton, visible: on && !hidden)
+        if on {
+            haptic.impactOccurred()
+            status.text = "Drag buttons to reorder • Tap DONE when finished"
+        } else {
+            status.text = "Layout saved"
+        }
+        view.setNeedsLayout()
+    }
+
+    private func orderedSettings() -> [Setting] {
+        guard let saved = UserDefaults.standard.stringArray(forKey: "r8.order.settings"), !saved.isEmpty else {
+            return Setting.allCases
+        }
+        var result: [Setting] = []
+        for raw in saved {
+            if let s = Setting(rawValue: raw), !result.contains(s) { result.append(s) }
+        }
+        for s in Setting.allCases where !result.contains(s) { result.append(s) }
+        return result
+    }
+
+    private func assignDefaultIDs(_ buttons: [ActionButton], prefix: String) {
+        for (i, b) in buttons.enumerated() {
+            let label = (b.currentTitle ?? "\(i)").replacingOccurrences(of: "\n", with: "_")
+            b.itemID = "\(prefix)_\(label)"
+        }
+    }
+
+    private func applySavedOrder(_ buttons: [ActionButton], key: String) -> [ActionButton] {
+        guard let saved = UserDefaults.standard.stringArray(forKey: key), !saved.isEmpty else {
+            return buttons
+        }
+        var byId: [String: ActionButton] = [:]
+        for b in buttons { byId[b.itemID] = b }
+        var ordered: [ActionButton] = []
+        for id in saved {
+            if let b = byId.removeValue(forKey: id) { ordered.append(b) }
+        }
+        for b in buttons where byId[b.itemID] != nil { ordered.append(b) }
+        return ordered
+    }
+
+    private func resetButtonOrders() {
+        UserDefaults.standard.removeObject(forKey: "r8.order.settings")
+        UserDefaults.standard.removeObject(forKey: "r8.order.tools")
+        UserDefaults.standard.removeObject(forKey: "r8.order.actions")
+        setEditingLayout(false)
+        buildButtons()
+        status.text = "Button layout reset to default"
+    }
+
+    // MARK: Clean Feed Black-Bar Telemetry
+    private func layoutCleanFeedBars(area: CGRect) {
+        let picFrameInView = stage.convert(picture.frame, to: view)
+        let topSpace = max(0, picFrameInView.minY - area.minY)
+        let bottomSpace = max(0, area.maxY - picFrameInView.maxY)
+        let barH: CGFloat = 24
+
+        let topInside = topSpace >= barH
+        let bottomInside = bottomSpace >= barH
+
+        cleanTopBar.frame = topInside
+            ? CGRect(x: area.minX, y: area.minY + (topSpace - barH) / 2, width: area.width, height: barH)
+            : CGRect(x: area.minX, y: area.minY + 4, width: area.width, height: barH)
+        cleanBottomBar.frame = bottomInside
+            ? CGRect(x: area.minX, y: picFrameInView.maxY + (bottomSpace - barH) / 2, width: area.width, height: barH)
+            : CGRect(x: area.minX, y: area.maxY - barH - 4, width: area.width, height: barH)
+
+        let elapsed = recordStart.map { max(0, Int(Date().timeIntervalSince($0))) } ?? 0
+        updateCleanFeedTelemetry(elapsed: elapsed, topInside: topInside, bottomInside: bottomInside)
+    }
+
+    private func updateCleanFeedTelemetry(elapsed: Int, topInside: Bool? = nil, bottomInside: Bool? = nil) {
+        let tc = recording
+            ? String(format: "REC %02d:%02d:%02d", elapsed / 3600, elapsed / 60 % 60, elapsed % 60)
+            : "STBY"
+        let camFPS = states[.framerate]?.current ?? "--"
+        let topText = "\(tc)   •   \(camFPS)   •   LIVE \(fps) fps"
+
+        let shutter = states[.shutter]?.current ?? "--"
+        let iso = states[.iso]?.current ?? "--"
+        let iris = states[.aperture]?.current ?? "--"
+        let wb = states[.wb]?.current ?? "--"
+        let ev = states[.ev]?.current ?? "--"
+        let bottomText = "SS \(shutter)   •   ISO \(iso)   •   \(iris)   •   WB \(wb)   •   EV \(ev)"
+
+        let area = view.bounds.inset(by: view.safeAreaInsets)
+        let picFrameInView = stage.convert(picture.frame, to: view)
+        let ti = topInside ?? (max(0, picFrameInView.minY - area.minY) >= 24)
+        let bi = bottomInside ?? (max(0, area.maxY - picFrameInView.maxY) >= 24)
+
+        cleanTopBar.update(text: topText, showRecDot: recording, insideBlackBar: ti)
+        cleanBottomBar.update(text: bottomText, showRecDot: false, insideBlackBar: bi)
     }
 }
