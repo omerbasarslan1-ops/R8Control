@@ -88,7 +88,10 @@ final class USBCamera: Camera {
         }
     }
 
-    private let usb = USBTransport()
+    private let usb: USBTransport
+    private var link: String { return usb is PTPIPTransport ? "Wi-Fi" : "USB" }
+
+    init(transport: USBTransport = USBTransport()) { usb = transport }
     private var queue: [Request] = []
     /// Newest unfinished write per property ID, used to drop stale values.
     private var latestWrite: [UInt32: Int] = [:]
@@ -120,7 +123,7 @@ final class USBCamera: Camera {
         criticalInFlight = false
         nextFrameScheduled = false
         delegate?.cameraRecording(false)
-        delegate?.cameraStatus("USB: plug in the camera and turn it on")
+        delegate?.cameraStatus(usb is PTPIPTransport ? "Wi-Fi: connecting…" : "USB: plug in the camera and turn it on")
         usb.onReady = { [weak self] name in self?.begin(name) }
         usb.onMediaChanged = { [weak self] in self?.onCardMediaUpdated?() }
         usb.onLost = { [weak self] reason in
@@ -175,7 +178,7 @@ final class USBCamera: Camera {
         busyStreak = 0
         lastRecordingState = false
         delegate?.cameraRecording(false)
-        delegate?.cameraStatus("USB: \(name)")
+        delegate?.cameraStatus("\(link): \(name)")
         send(Op.remoteMode, [1], highPriority: true, retries: 3)
         send(Op.eventMode, [1], highPriority: true, retries: 3)
         // Ensure stills/movies default to the SD card rather than host RAM when supported.

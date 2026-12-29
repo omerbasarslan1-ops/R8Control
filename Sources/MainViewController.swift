@@ -674,6 +674,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
             else { self?.status.text = "USB needs iOS 15.2 or later. Use Wi-Fi." }
         })
         sheet.addAction(UIAlertAction(title: "Wi-Fi", style: .default) { [weak self] _ in self?.askAddress() })
+        sheet.addAction(UIAlertAction(title: "Wi-Fi PTP/IP (no CCAPI)", style: .default) { [weak self] _ in self?.askPTPIPAddress() })
         sheet.addAction(UIAlertAction(title: "Bluetooth remote", style: .default) { [weak self] _ in self?.use(BluetoothCamera()) })
         sheet.addAction(UIAlertAction(title: "Demo", style: .default) { [weak self] _ in self?.use(DemoCamera()) })
         sheet.addAction(UIAlertAction(title: "Live Debug Log", style: .default) { [weak self] _ in
@@ -683,6 +684,24 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         })
         sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         present(sheet, animated: true)
+    }
+
+    private func askPTPIPAddress() {
+        let alert = UIAlertController(title: "Camera IP address",
+                                      message: "Join the same Wi-Fi as the camera, or the camera's own access point, then enter the IP shown on the camera.",
+                                      preferredStyle: .alert)
+        alert.addTextField {
+            $0.text = UserDefaults.standard.string(forKey: "ptpip.ip") ?? "192.168.1.2"
+            $0.keyboardType = .numbersAndPunctuation
+        }
+        alert.addAction(UIAlertAction(title: "Connect", style: .default) { [weak self, weak alert] _ in
+            let ip = (alert?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespaces)
+            UserDefaults.standard.set(ip, forKey: "ptpip.ip")
+            if #available(iOS 15.2, *) { self?.use(USBCamera(transport: PTPIPTransport(host: ip))) }
+            else { self?.status.text = "PTP/IP needs iOS 15.2 or later" }
+        })
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        present(alert, animated: true)
     }
 
     private func askAddress() {
@@ -861,16 +880,22 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         let railH = max(80, view.bounds.height - railTop - railBottom)
         hudLeftRail.itemSize = CGSize(width: railW - 8, height: isPad ? 52 : 44)
         hudRightRail.itemSize = CGSize(width: railW - 8, height: isPad ? 52 : 44)
-        // Keep the rail on the notch side clear of the notch; the other stays at the edge.
+        // Rails stay at the edges; only buttons beside the notch step inward around it.
         let orientation = UIApplication.shared.statusBarOrientation
-        let leftX = orientation == .landscapeRight ? max(6, view.safeAreaInsets.left) : 6
-        let rightGap = orientation == .landscapeLeft ? max(6, view.safeAreaInsets.right) : 6
-        hudLeftRail.frame = CGRect(x: leftX, y: railTop, width: railW, height: railH)
-        hudRightRail.frame = CGRect(x: view.bounds.width - railW - rightGap, y: railTop, width: railW, height: railH)
+        let notchLeft = orientation == .landscapeRight
+        let inset = notchLeft ? view.safeAreaInsets.left : view.safeAreaInsets.right
+        let shift: CGFloat = (!isPad && inset >= 44 && orientation.isLandscape) ? inset - 6 : 0
+        let leftShift = notchLeft ? shift : 0
+        let rightShift = notchLeft ? 0 : shift
+        hudLeftRail.frame = CGRect(x: 6, y: railTop, width: railW + leftShift, height: railH)
+        hudRightRail.frame = CGRect(x: view.bounds.width - railW - 6 - rightShift, y: railTop, width: railW + rightShift, height: railH)
+        let band = (view.bounds.midY - 88 - railTop)...(view.bounds.midY + 88 - railTop)
+        hudLeftRail.setNotch(shift: leftShift, band: band)
+        hudRightRail.setNotch(shift: -rightShift, band: band)
 
         let video: CGRect
         if hudMode == .sidePanels {
-            let insetX = railW + max(leftX, rightGap) + 4
+            let insetX = railW + 10
             video = CGRect(x: insetX, y: 0, width: max(80, view.bounds.width - insetX * 2), height: view.bounds.height)
         } else if landscape {
             tools.frame = CGRect(x: area.minX + 4, y: area.minY + topBarH + 4, width: side, height: area.height - topBarH - 8)

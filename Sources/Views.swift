@@ -74,6 +74,14 @@ final class ButtonStrip: UIScrollView, UIGestureRecognizerDelegate {
     var vertical = false
     var itemSize = CGSize(width: 74, height: 42)
     var spacing: CGFloat = 6
+    private var notchShift: CGFloat = 0
+    private var notchBand: ClosedRange<CGFloat> = 0...0
+    /// Positive shift: notch on the left edge. Negative: on the right. Zero: none.
+    func setNotch(shift: CGFloat, band: ClosedRange<CGFloat>) {
+        notchShift = shift
+        notchBand = band
+        setNeedsLayout()
+    }
     var reorderEnabled = false
     var isEditingOrder = false {
         didSet {
@@ -280,11 +288,17 @@ final class ButtonStrip: UIScrollView, UIGestureRecognizerDelegate {
         }
     }
 
+    private func notchX(_ y: CGFloat) -> CGFloat {
+        let beside = y + itemSize.height > notchBand.lowerBound && y < notchBand.upperBound
+        if notchShift > 0 { return beside ? notchShift : 0 }
+        return beside ? 0 : -notchShift
+    }
+
     private func layoutButtons(excluding: ActionButton?) {
         var offset: CGFloat = 0
         for b in buttons {
             let targetFrame = vertical
-                ? CGRect(x: 0, y: offset, width: bounds.width, height: itemSize.height)
+                ? CGRect(x: notchX(offset), y: offset, width: bounds.width - abs(notchShift), height: itemSize.height)
                 : CGRect(x: offset, y: 0, width: itemSize.width, height: bounds.height)
             if b !== excluding {
                 b.frame = targetFrame
