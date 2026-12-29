@@ -529,7 +529,7 @@ final class USBCamera: Camera {
         data.appendLE(12)
         data.appendLE(0xD11B)
         data.appendLE(evfZoom)
-        queue(0x9110, [], data) { [weak self] _, code in
+        send(Op.setValue, [], out: data, highPriority: true, retries: 2) { [weak self] _, code in
             if code != 0x2001 {
                 self?.delegate?.cameraStatus(String(format: "Camera zoom failed (0x%X)", code))
             } else {
@@ -545,7 +545,7 @@ final class USBCamera: Camera {
         data.appendLE(12)
         data.appendLE(0xD1BC)
         data.appendLE(raw)
-        queue(0x9110, [], data) { [weak self] _, code in
+        send(Op.setValue, [], out: data, highPriority: true, retries: 2) { [weak self] _, code in
             if code == 0x2001 {
                 self?.delegate?.cameraStatus("Video system: \(system.rawValue)")
             } else {
