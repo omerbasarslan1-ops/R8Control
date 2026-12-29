@@ -20,7 +20,8 @@ final class WiFiCamera: Camera {
         .wb: "wb",
         .kelvin: "colortemperature",
         .ev: "exposure",
-        .framerate: "moviesize"
+        .framerate: "moviesize",
+        .stabilization: "moviedigitalis"
     ]
 
     init(address: String) {
@@ -218,6 +219,33 @@ final class WiFiCamera: Camera {
     }
 
     // MARK: Card Browser (CCAPI — scans ALL SD card folders)
+    func setCameraZoom(level: Int) {
+        let action = level > 1 ? "magnify" : "off"
+        DebugLog.shared.add("WiFi Zoom -> \(level)x (\(action))")
+        call("POST", "/shooting/liveview/clickdetail", ["position": ["x": 50, "y": 50]]) { [weak self] _, status in
+            if status >= 200 && status < 300 {
+                self?.delegate?.cameraStatus("Camera Zoom \(level)x")
+            } else {
+                self?.call("POST", "/shooting/control/zoom", ["value": max(0, min(level, 10))]) { [weak self] _, s2 in
+                    self?.delegate?.cameraStatus(s2 >= 200 && s2 < 300 ? "Camera Zoom \(level)x" : "Camera zoom unsupported (\(s2))")
+                }
+            }
+        }
+    }
+
+    func setVideoSystem(_ system: VideoSystem) {
+        let val = system == .pal ? "pal" : "ntsc"
+        DebugLog.shared.add("WiFi VideoSystem -> \(val)")
+        call("PUT", "/shooting/settings/videoformat", ["value": val]) { [weak self] _, status in
+            if status >= 200 && status < 300 {
+                self?.delegate?.cameraStatus("Video system: \(system.rawValue)")
+                self?.refresh()
+            } else {
+                self?.delegate?.cameraStatus("Switch \(system.rawValue) in camera menu (\(status))")
+            }
+        }
+    }
+
     func listCardMedia(_ done: @escaping ([CardMediaItem], String?) -> Void) {
         call("GET", "/contents/sd") { [weak self] data, status in
             guard let self = self, status == 200, let data = data,

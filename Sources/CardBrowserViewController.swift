@@ -76,9 +76,17 @@ final class CardBrowserViewController: UIViewController, UICollectionViewDataSou
         spinner.hidesWhenStopped = true
         [header, segment, progressBar, messageLabel, spinner, collection].forEach { view.addSubview($0) }
 
+        DebugLog.shared.add("CARD browser opened")
         camera.pauseLiveView()
-        camera.onCardMediaUpdated = { [weak self] in self?.loadMedia() }
-        loadMedia()
+        camera.onCardMediaUpdated = { [weak self] in
+            DispatchQueue.main.async {
+                guard let self = self, self.isViewLoaded, self.view.window != nil, self.presentedViewController == nil else { return }
+                self.loadMedia()
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
+            self?.loadMedia()
+        }
     }
 
     override func viewDidDisappear(_ animated: Bool) {
@@ -111,7 +119,8 @@ final class CardBrowserViewController: UIViewController, UICollectionViewDataSou
         messageLabel.text = "Scanning camera card…"
         spinner.startAnimating()
         camera.listCardMedia { [weak self] items, note in
-            guard let self = self else { return }
+            DispatchQueue.main.async {
+                guard let self = self else { return }
             self.spinner.stopAnimating()
             self.allItems = items
             self.applyFilter()
@@ -120,6 +129,8 @@ final class CardBrowserViewController: UIViewController, UICollectionViewDataSou
                 self.messageLabel.text = note ?? "No photos or video clips found."
             } else {
                 self.messageLabel.isHidden = true
+            }
+                DebugLog.shared.add("CARD loaded \(items.count) items note=\(note ?? "ok")")
             }
         }
     }
@@ -153,6 +164,7 @@ final class CardBrowserViewController: UIViewController, UICollectionViewDataSou
         cell.configure(with: item, thumbnail: thumbnails[item.id] ?? item.thumbnail)
         if thumbnails[item.id] == nil && item.thumbnail == nil {
             camera.fetchThumbnail(for: item) { [weak self] img in
+                DispatchQueue.main.async {
                 guard let self = self, let img = img else { return }
                 self.thumbnails[item.id] = img
                 if let currentIndex = self.filteredItems.firstIndex(where: { $0.id == item.id }) {
@@ -161,16 +173,18 @@ final class CardBrowserViewController: UIViewController, UICollectionViewDataSou
                         visible.setThumbnail(img)
                     }
                 }
+                }
             }
         }
         return cell
     }
 
     func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout, sizeForItemAt indexPath: IndexPath) -> CGSize {
-        let cols: CGFloat = collectionView.bounds.width > 550 ? 4 : 2
+        let width = max(collectionView.bounds.width, view.bounds.width, 320)
+        let cols: CGFloat = width > 550 ? 4 : 2
         let totalGap = 12 * 2 + 10 * (cols - 1)
-        let w = floor((collectionView.bounds.width - totalGap) / cols)
-        return CGSize(width: w, height: w * 0.78)
+        let w = max(60, floor((width - totalGap) / cols))
+        return CGSize(width: w, height: max(48, w * 0.78))
     }
 
     func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
@@ -184,6 +198,8 @@ final class CardBrowserViewController: UIViewController, UICollectionViewDataSou
     }
 
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+        guard indexPath.item >= 0, indexPath.item < filteredItems.count, presentedViewController == nil else { return }
+        DebugLog.shared.add("CARD open item #\(indexPath.item): \(filteredItems[indexPath.item].name)")
         present(MediaViewerController(camera: camera, items: filteredItems, index: indexPath.item, thumbs: thumbnails), animated: true)
     }
 

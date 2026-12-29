@@ -54,7 +54,8 @@ final class USBCamera: Camera {
         .ev: 0xD104,
         .wb: 0xD109,
         .kelvin: 0xD10A,
-        .framerate: 0xD1BB // PTP_DPC_CANON_EOS_MovSize
+        .framerate: 0xD1BB, // PTP_DPC_CANON_EOS_MovSize
+        .stabilization: 0xD1BE // EOS Movie Digital IS
     ]
     private let captureTargetProp: UInt32 = 0xD11C
     private let outputDeviceProp: UInt32 = 0xD1B0
@@ -521,6 +522,38 @@ final class USBCamera: Camera {
     }
 
     // MARK: Card Browser
+    func setCameraZoom(level: Int) {
+        let evfZoom: UInt32 = level >= 10 ? 10 : (level >= 5 ? 5 : 1)
+        DebugLog.shared.add("USB EvfZoom (0xD11B) -> \(evfZoom)x")
+        var data = Data()
+        data.appendLE(12)
+        data.appendLE(0xD11B)
+        data.appendLE(evfZoom)
+        queue(0x9110, [], data) { [weak self] _, code in
+            if code != 0x2001 {
+                self?.delegate?.cameraStatus(String(format: "Camera zoom failed (0x%X)", code))
+            } else {
+                self?.delegate?.cameraStatus("Camera Zoom \(evfZoom)x")
+            }
+        }
+    }
+
+    func setVideoSystem(_ system: VideoSystem) {
+        let raw: UInt32 = (system == .pal) ? 1 : 0
+        DebugLog.shared.add("USB VideoSystem (0xD1BC) -> \(system.rawValue)")
+        var data = Data()
+        data.appendLE(12)
+        data.appendLE(0xD1BC)
+        data.appendLE(raw)
+        queue(0x9110, [], data) { [weak self] _, code in
+            if code == 0x2001 {
+                self?.delegate?.cameraStatus("Video system: \(system.rawValue)")
+            } else {
+                self?.delegate?.cameraStatus("Set \(system.rawValue) in camera menu (0x\(String(code, radix: 16)))")
+            }
+        }
+    }
+
     func listCardMedia(_ done: @escaping ([CardMediaItem], String?) -> Void) {
         let raw = usb.mediaFileDescriptors()
         let items: [CardMediaItem] = raw.compactMap { d in
@@ -575,10 +608,21 @@ enum CanonValues {
             if seconds >= 0.3 { return String(format: "%g\"", (seconds * 10).rounded() / 10) }
             return "1/\(nice(1 / seconds, [4,5,6,8,10,13,15,20,25,30,40,50,60,80,100,125,160,200,250,320,400,500,640,800,1000,1250,1600,2000,2500,3200,4000,5000,6400,8000,10000,12800,16000]))"
         case .aperture:
+            let table: [UInt32: String] = [
+                0x00: "Auto",
+                0x08: "f/1.0", 0x0B: "f/1.1", 0x0C: "f/1.2", 0x0D: "f/1.2", 0x10: "f/1.4",
+                0x13: "f/1.6", 0x14: "f/1.8", 0x15: "f/1.8", 0x18: "f/2.0", 0x1B: "f/2.2",
+                0x1C: "f/2.4", 0x1D: "f/2.5", 0x20: "f/2.8", 0x23: "f/3.2", 0x24: "f/3.3",
+                0x25: "f/3.5", 0x28: "f/4.0", 0x2B: "f/4.5", 0x2C: "f/4.5", 0x2D: "f/5.0",
+                0x30: "f/5.6", 0x33: "f/6.3", 0x34: "f/6.7", 0x35: "f/7.1", 0x38: "f/8.0",
+                0x3B: "f/9.0", 0x3C: "f/9.5", 0x3D: "f/10",  0x40: "f/11",  0x43: "f/13",
+                0x44: "f/13",  0x45: "f/14",  0x48: "f/16",  0x4B: "f/18",  0x4C: "f/19",
+                0x4D: "f/20",  0x50: "f/22",  0x53: "f/25",  0x54: "f/27",  0x55: "f/29",
+                0x58: "f/32",  0x5B: "f/36",  0x5D: "f/40",  0x60: "f/45"
+            ]
+            if let exact = table[v] { return exact }
             let f = pow(2, (Double(v) - 8) / 16)
-            let stops: [Double] = [1.2,1.4,1.6,1.8,2,2.2,2.5,2.8,3.2,3.5,4,4.5,5,5.6,6.3,7.1,8,9,10,11,13,14,16,18,20,22,25,29,32,36,40]
-            let best = stops.min { abs(log($0 / f)) < abs(log($1 / f)) } ?? f
-            return String(format: "f/%g", best)
+            return f < 10 ? String(format: "f/%.1f", f) : String(format: "f/%.0f", f)
         case .wb:
             let names: [UInt32: String] = [0: "Auto", 1: "Daylight", 2: "Cloudy", 3: "Tungsten", 4: "Fluorescent",
                                            5: "Flash", 6: "Custom", 8: "Shade", 9: "Kelvin", 23: "AWB White"]
@@ -592,9 +636,13 @@ enum CanonValues {
             let names: [UInt32: String] = [
                 0: "4K 24p", 1: "4K 25p", 2: "4K 30p", 3: "4K 50p", 4: "4K 60p",
                 5: "FHD 24p", 6: "FHD 25p", 7: "FHD 30p", 8: "FHD 50p", 9: "FHD 60p",
-                10: "FHD 100p", 11: "FHD 120p", 12: "FHD 180p"
+                10: "FHD 100p", 11: "FHD 120p", 12: "FHD 180p",
+                13: "FHD 150p"
             ]
             return names[v] ?? String(format: "M-%X", v)
+        case .stabilization:
+            let modes: [UInt32: String] = [0: "OFF", 1: "ON", 2: "ENH"]
+            return modes[v] ?? "IS-\(v)"
         }
     }
 

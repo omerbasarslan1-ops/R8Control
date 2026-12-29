@@ -108,3 +108,23 @@ final class DebugLogViewController: UIViewController {
         }
     }
 }
+
+/// Captures uncaught NSExceptions so hardware crashes (e.g. Card Browser) appear in Live Debug Log on next launch.
+enum CrashLogger {
+    private static let key = "r8.lastCrash"
+
+    static func install() {
+        if let prev = UserDefaults.standard.string(forKey: key), !prev.isEmpty {
+            DebugLog.shared.add("PREVIOUS CRASH:\n" + prev)
+        }
+        NSSetUncaughtExceptionHandler { ex in
+            let summary = "\(ex.name.rawValue): \(ex.reason ?? "no reason")\n" + ex.callStackSymbols.prefix(12).joined(separator: "\n")
+            UserDefaults.standard.set(summary, forKey: key)
+            UserDefaults.standard.synchronize()
+        }
+    }
+
+    static func clear() {
+        UserDefaults.standard.removeObject(forKey: key)
+    }
+}

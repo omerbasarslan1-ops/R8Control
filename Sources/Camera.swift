@@ -1,7 +1,21 @@
 import UIKit
 
+enum VideoSystem: String, CaseIterable {
+    case ntsc = "NTSC"
+    case pal = "PAL"
+
+    var frameRates: [String] {
+        switch self {
+        case .ntsc:
+            return ["4K 24p", "4K 30p", "4K 60p", "FHD 24p", "FHD 30p", "FHD 60p", "FHD 120p", "FHD 180p"]
+        case .pal:
+            return ["4K 25p", "4K 50p", "FHD 25p", "FHD 50p", "FHD 100p", "FHD 150p"]
+        }
+    }
+}
+
 enum Setting: String, CaseIterable, Codable {
-    case iso, shutter, aperture, wb, kelvin, ev, framerate
+    case iso, shutter, aperture, wb, kelvin, ev, framerate, stabilization
     var title: String {
         switch self {
         case .iso: return "ISO"
@@ -11,6 +25,7 @@ enum Setting: String, CaseIterable, Codable {
         case .kelvin: return "KELVIN"
         case .ev: return "EV"
         case .framerate: return "FPS"
+        case .stabilization: return "IS"
         }
     }
 }
@@ -65,6 +80,8 @@ protocol Camera: AnyObject {
     func autofocus(at point: CGPoint)
     /// Negative is nearer, positive is farther; magnitude 1...3.
     func focus(step: Int)
+    func setCameraZoom(level: Int)
+    func setVideoSystem(_ system: VideoSystem)
     func pauseLiveView()
     func resumeLiveView()
     func listCardMedia(_ done: @escaping ([CardMediaItem], String?) -> Void)
@@ -76,6 +93,8 @@ protocol Camera: AnyObject {
 
 extension Camera {
     func autofocus(at point: CGPoint) { autofocus() }
+    func setCameraZoom(level: Int) {}
+    func setVideoSystem(_ system: VideoSystem) {}
     func pauseLiveView() {}
     func resumeLiveView() {}
     func listCardMedia(_ done: @escaping ([CardMediaItem], String?) -> Void) {
@@ -106,8 +125,10 @@ final class DemoCamera: Camera {
         .wb: SettingState(current: "Auto", options: ["Auto", "Daylight", "Cloudy", "Tungsten", "Kelvin"]),
         .kelvin: SettingState(current: "5600K", options: ["3200K", "4300K", "5600K", "6500K"]),
         .ev: SettingState(current: "+0.0", options: ["-2.0", "-1.0", "-0.3", "+0.0", "+0.3", "+1.0", "+2.0"]),
-        .framerate: SettingState(current: "4K 24p", options: ["4K 24p", "4K 25p", "4K 30p", "4K 50p", "4K 60p", "FHD 24p", "FHD 60p", "FHD 120p", "FHD 180p"])
+        .framerate: SettingState(current: "4K 24p", options: VideoSystem.ntsc.frameRates),
+        .stabilization: SettingState(current: "ON", options: ["OFF", "ON", "ENH"])
     ]
+    private var videoSystem: VideoSystem = .ntsc
 
     func connect() {
         recording = false
@@ -168,6 +189,15 @@ final class DemoCamera: Camera {
         delegate?.cameraStatus(String(format: "Demo: Touch AF (%d%%, %d%%)", Int(point.x * 100), Int(point.y * 100)))
     }
     func focus(step: Int) { delegate?.cameraStatus("Demo: focus \(step > 0 ? "+\(step)" : "\(step)")") }
+    func setCameraZoom(level: Int) { delegate?.cameraStatus("Demo: Camera Zoom \(level)x") }
+    func setVideoSystem(_ system: VideoSystem) {
+        videoSystem = system
+        let rates = system.frameRates
+        let current = rates.first ?? "4K 24p"
+        states[.framerate] = SettingState(current: current, options: rates)
+        if let st = states[.framerate] { delegate?.cameraSetting(.framerate, st) }
+        delegate?.cameraStatus("Demo: Video system \(system.rawValue)")
+    }
 
     func listCardMedia(_ done: @escaping ([CardMediaItem], String?) -> Void) {
         let now = Date()

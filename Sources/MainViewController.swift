@@ -36,6 +36,24 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     private let timeLabel = UILabel()
     private let hudToggleButton = ActionButton("HUD") {}
     private let doneEditButton = ActionButton("DONE") {}
+    private enum HUDMode: Int { case normal, sidePanels, cleanFeed }
+    private var hudMode: HUDMode = .normal
+    private let hudLeftRail = ButtonStrip()
+    private let hudRightRail = ButtonStrip()
+    private let lutSplitLine = UIView()
+    private var lutSplitEnabled = false
+    private var videoSystem: VideoSystem = .ntsc
+    private var hudRecBtn: ActionButton!
+    private var hudFpsBtn: ActionButton!
+    private var hudSysBtn: ActionButton!
+    private var hudISBtn: ActionButton!
+    private var hudShutterBtn: ActionButton!
+    private var hudIrisBtn: ActionButton!
+    private var hudIsoBtn: ActionButton!
+    private var hudLutBtn: ActionButton!
+    private var hudCamZoomBtn: ActionButton!
+    private var camZoomIndex = 0
+    private let camZoomLevels = [1, 5, 10]
     private let cleanTopBar = CleanFeedTelemetryView(frame: .zero)
     private let cleanBottomBar = CleanFeedTelemetryView(frame: .zero)
     private var editingLayout = false
@@ -127,6 +145,21 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
 
         view.addSubview(cleanTopBar)
         view.addSubview(cleanBottomBar)
+        lutSplitLine.backgroundColor = UIColor(red: 1.0, green: 0.56, blue: 0.10, alpha: 0.9)
+        lutSplitLine.isHidden = true
+        lutSplitLine.isUserInteractionEnabled = false
+        stage.addSubview(lutSplitLine)
+        hudLeftRail.vertical = true
+        hudRightRail.vertical = true
+        [hudLeftRail, hudRightRail].forEach {
+            $0.isHidden = true
+            $0.alpha = 0
+            $0.backgroundColor = UIColor(white: 0.04, alpha: 0.85)
+            $0.layer.cornerRadius = 10
+            $0.clipsToBounds = true
+            view.addSubview($0)
+        }
+        buildHUDRails()
 
         tools.vertical = true
         actions.vertical = true
@@ -234,13 +267,21 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
             },
             cycle("GRID", [("OFF", 0), ("3x3", 1), ("4x4", 2)]) { [weak self] in self?.overlay.grid = $0 },
             toggle("CROSS\nHAIR") { [weak self] in self?.overlay.cross.toggle(); return self?.overlay.cross ?? false },
-            cycle("ZOOM", [("1x", 1.0), ("2x", 2.0), ("4x", 4.0)]) { [weak self] (v: Double) in
+            cycle("D-ZOOM", [("1x", 1.0), ("2x", 2.0), ("4x", 4.0)]) { [weak self] (v: Double) in
                 guard let self = self else { return }
                 self.zoom = CGFloat(v)
                 self.pan = .zero
                 UIView.animate(withDuration: 0.26, delay: 0, usingSpringWithDamping: 0.82, initialSpringVelocity: 0.5, options: [.allowUserInteraction], animations: {
                     self.layoutPicture()
                 }, completion: nil)
+            },
+            cycle("CAM\nZOOM", [("1x", 1), ("5x", 5), ("10x", 10)]) { [weak self] (lvl: Int) in
+                self?.camera?.setCameraZoom(level: lvl)
+            },
+            cycle("SYS", [("NTSC", VideoSystem.ntsc), ("PAL", VideoSystem.pal)]) { [weak self] (sys: VideoSystem) in
+                self?.videoSystem = sys
+                self?.camera?.setVideoSystem(sys)
+                self?.refreshHUDRailLabels()
             },
             toggle("MIRROR") { [weak self] in
                 guard let self = self else { return false }
@@ -427,6 +468,33 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
 
     // MARK: LUT Loading
     private func presentLUTMenu() {
+        let vc = LUTStudioViewController(
+            selected: assists.lutName,
+            intensity: assists.lutIntensity,
+            splitEnabled: lutSplitEnabled,
+            sampleImage: lastImage
+        )
+        vc.onSelect = { [weak self] name in
+            self?.selectLUT(name)
+            self?.refreshHUDRailLabels()
+        }
+        vc.onIntensityChange = { [weak self] val in
+            self?.assists.lutIntensity = val
+        }
+        vc.onSplitToggle = { [weak self] on in
+            self?.lutSplitEnabled = on
+            self?.lutSplitLine.isHidden = !on
+        }
+        vc.onImportTap = { [weak self] in self?.openLUTPicker() }
+        vc.onDeleteTap = { [weak self] name in
+            LUTManager.shared.deleteCustomLUT(named: name)
+            self?.selectLUT(LUTManager.offName)
+        }
+        if #available(iOS 13.0, *) { vc.modalPresentationStyle = .pageSheet }
+        present(vc, animated: true)
+    }
+
+    private func presentLegacyLUTMenu() {
         LUTManager.shared.reloadList()
         let sheet = UIAlertController(title: "C-Log3 / Preview LUT", message: "Active: \(assists.lutName) (\(Int(assists.lutIntensity * 100))%)", preferredStyle: .actionSheet)
         for name in LUTManager.shared.availableLUTs {
@@ -644,6 +712,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         if openSetting == setting { rebuildPicker() }
         let elapsed = recordStart.map { max(0, Int(Date().timeIntervalSince($0))) } ?? 0
         updateCleanFeedTelemetry(elapsed: elapsed)
+        refreshHUDRailLabels()
     }
 
     func cameraRecording(_ on: Bool) {
@@ -653,6 +722,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         recordStart = on ? Date() : nil
         recordButton.setTitle(on ? "■ STOP" : "● REC", for: .normal)
         recordButton.isOn = on
+        refreshHUDRailLabels()
         // Sleek rounded stage tally border (never a boxy full-screen border around the iPhone 13 notch).
         let borderAnim = CABasicAnimation(keyPath: "borderWidth")
         borderAnim.fromValue = stage.layer.borderWidth
@@ -678,7 +748,12 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
                 self.lastImage = original
                 self.recorder.append(original)
                 self.personDetector.process(cgImage: original)
-                self.picture.image = UIImage(cgImage: r.image)
+                if self.lutSplitEnabled && self.assists.hasLUT,
+                   let splitImg = self.makeSplitImage(raw: original, graded: r.image) {
+                    self.picture.image = splitImg
+                } else {
+                    self.picture.image = UIImage(cgImage: r.image)
+                }
                 if let bins = r.histogram { self.histogram.bins = bins }
                 if let wave = r.waveform { self.waveform.image = UIImage(cgImage: wave) }
                 if let vec = r.vectorscope { self.vectorscopeView.image = UIImage(cgImage: vec) }
@@ -772,8 +847,17 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         tools.itemSize = CGSize(width: isPad ? 90 : 70, height: isPad ? 48 : 42)
         actions.itemSize = CGSize(width: isPad ? 90 : 70, height: isPad ? 52 : 46)
 
+        let railW: CGFloat = isPad ? 88 : 68
+        hudLeftRail.itemSize = CGSize(width: railW - 6, height: isPad ? 52 : 44)
+        hudRightRail.itemSize = CGSize(width: railW - 6, height: isPad ? 52 : 44)
+        hudLeftRail.frame = CGRect(x: area.minX + 2, y: area.minY + 4, width: railW, height: max(80, area.height - 8))
+        hudRightRail.frame = CGRect(x: area.maxX - railW - 2, y: area.minY + 4, width: railW, height: max(80, area.height - 8))
+
         let video: CGRect
-        if landscape {
+        if hudMode == .sidePanels {
+            let insetX = railW + 6
+            video = CGRect(x: area.minX + insetX, y: area.minY + 2, width: max(80, area.width - insetX * 2), height: max(80, area.height - 4))
+        } else if landscape {
             tools.frame = CGRect(x: area.minX + 4, y: area.minY + topBarH + 4, width: side, height: area.height - topBarH - 8)
             actions.frame = CGRect(x: area.maxX - side - 4, y: area.minY + topBarH + 4, width: side, height: area.height - topBarH - 8)
             settingsBar.frame = CGRect(x: area.minX + side + 12, y: area.maxY - settingsH - 4, width: area.width - 2 * side - 24, height: settingsH)
@@ -800,6 +884,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
                                     width: settingsBar.frame.width, height: 64)
 
         stage.frame = video
+        lutSplitLine.frame = CGRect(x: video.width / 2 - 1, y: 0, width: 2, height: video.height)
         stage.layer.cornerRadius = hidden ? 0 : (isPad ? 16 : 12)
         let histW: CGFloat = isPad ? 176 : 128
         let histH: CGFloat = isPad ? 88 : 64
@@ -850,21 +935,31 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
 
     @objc private func toggleHUD() {
         if editingLayout { setEditingLayout(false) }
-        hidden.toggle()
-        let views: [UIView] = [tools, actions, settingsBar, status, timeLabel, hudToggleButton]
-        if !hidden { views.forEach { $0.isHidden = false } }
+        let nextRaw = (hudMode.rawValue + 1) % 3
+        hudMode = HUDMode(rawValue: nextRaw) ?? .normal
+        hidden = (hudMode != .normal)
+        let showNormal = (hudMode == .normal)
+        let showRails = (hudMode == .sidePanels)
+        let showClean = (hudMode == .cleanFeed)
+        let normalViews: [UIView] = [tools, actions, settingsBar, status, timeLabel, hudToggleButton]
+        if showNormal { normalViews.forEach { $0.isHidden = false } }
+        if showRails { hudLeftRail.isHidden = false; hudRightRail.isHidden = false; refreshHUDRailLabels() }
         UIView.animate(withDuration: 0.24, delay: 0, usingSpringWithDamping: 0.88, initialSpringVelocity: 0.3,
                        options: [.allowUserInteraction], animations: {
-            views.forEach { $0.alpha = self.hidden ? 0 : 1 }
-            self.cleanTopBar.alpha = self.hidden ? 1 : 0
-            self.cleanBottomBar.alpha = self.hidden ? 1 : 0
+            normalViews.forEach { $0.alpha = showNormal ? 1 : 0 }
+            self.hudLeftRail.alpha = showRails ? 1 : 0
+            self.hudRightRail.alpha = showRails ? 1 : 0
+            self.cleanTopBar.alpha = showClean ? 1 : 0
+            self.cleanBottomBar.alpha = showClean ? 1 : 0
             self.view.setNeedsLayout()
             self.view.layoutIfNeeded()
         }) { _ in
-            if self.hidden { views.forEach { $0.isHidden = true } }
+            if !showNormal { normalViews.forEach { $0.isHidden = true } }
+            if !showRails { self.hudLeftRail.isHidden = true; self.hudRightRail.isHidden = true }
             self.rebuildPicker()
-            self.setAnimatedVisibility(self.focusPullBar, visible: self.showFocusPull && !self.hidden)
+            self.setAnimatedVisibility(self.focusPullBar, visible: self.showFocusPull && showNormal)
         }
+        if showRails { status.text = "Side-Panel HUD (double-tap for Clean Feed)" }
     }
 
     @objc private func dragged(_ g: UIPanGestureRecognizer) {
@@ -1168,6 +1263,87 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         audioRecorder?.stop()
         audioRecorder = nil
         setAnimatedVisibility(audioVU, visible: false)
+    }
+
+    // MARK: Side-Panel HUD Rails & LUT Split
+    private func buildHUDRails() {
+        hudRecBtn = ActionButton("● REC") { [weak self] in
+            guard let s = self else { return }
+            s.haptic.impactOccurred()
+            s.camera?.setRecording(!s.recording)
+        }
+        hudRecBtn.setTitleColor(UIColor(red: 1.0, green: 0.28, blue: 0.28, alpha: 1), for: .normal)
+        hudFpsBtn = ActionButton("FPS\n--") { [weak self] in self?.openSettingAndPrompt(.framerate) }
+        hudSysBtn = ActionButton("SYS\nNTSC") { [weak self] in
+            guard let self = self else { return }
+            self.videoSystem = (self.videoSystem == .ntsc) ? .pal : .ntsc
+            self.camera?.setVideoSystem(self.videoSystem)
+            self.refreshHUDRailLabels()
+        }
+        hudISBtn = ActionButton("IS\n--") { [weak self] in self?.openSettingAndPrompt(.stabilization) }
+        hudLeftRail.buttons = [hudRecBtn, hudFpsBtn, hudSysBtn, hudISBtn]
+
+        hudShutterBtn = ActionButton("SS\n--") { [weak self] in self?.openSettingAndPrompt(.shutter) }
+        hudIrisBtn = ActionButton("IRIS\n--") { [weak self] in self?.openSettingAndPrompt(.aperture) }
+        hudIsoBtn = ActionButton("ISO\n--") { [weak self] in self?.openSettingAndPrompt(.iso) }
+        hudLutBtn = ActionButton("LUT\nOFF") { [weak self] in self?.presentLUTMenu() }
+        hudCamZoomBtn = ActionButton("C-ZM\n1x") { [weak self] in
+            guard let self = self else { return }
+            self.camZoomIndex = (self.camZoomIndex + 1) % self.camZoomLevels.count
+            let lvl = self.camZoomLevels[self.camZoomIndex]
+            self.camera?.setCameraZoom(level: lvl)
+            self.hudCamZoomBtn.setTitle("C-ZM\n\(lvl)x", for: .normal)
+        }
+        hudRightRail.buttons = [hudShutterBtn, hudIrisBtn, hudIsoBtn, hudLutBtn, hudCamZoomBtn]
+    }
+
+    private func refreshHUDRailLabels() {
+        guard hudRecBtn != nil else { return }
+        hudRecBtn.setTitle(recording ? "■ STOP" : "● REC", for: .normal)
+        hudRecBtn.isOn = recording
+        hudFpsBtn.setTitle("FPS\n\(states[.framerate]?.current ?? "--")", for: .normal)
+        hudSysBtn.setTitle("SYS\n\(videoSystem.rawValue)", for: .normal)
+        hudISBtn.setTitle("IS\n\(states[.stabilization]?.current ?? "--")", for: .normal)
+        hudShutterBtn.setTitle("SS\n\(states[.shutter]?.current ?? "--")", for: .normal)
+        hudIrisBtn.setTitle("IRIS\n\(states[.aperture]?.current ?? "--")", for: .normal)
+        hudIsoBtn.setTitle("ISO\n\(states[.iso]?.current ?? "--")", for: .normal)
+        let lutShort = assists.lutName.count > 6 ? String(assists.lutName.prefix(6)) : assists.lutName
+        hudLutBtn.setTitle("LUT\n\(lutShort)", for: .normal)
+        hudLutBtn.isOn = assists.hasLUT
+    }
+
+    private func openSettingAndPrompt(_ s: Setting) {
+        let options = states[s]?.options ?? []
+        guard !options.isEmpty else { return }
+        let sheet = UIAlertController(title: s.title, message: "Current: \(states[s]?.current ?? "--")", preferredStyle: .actionSheet)
+        for opt in options {
+            let prefix = (opt == states[s]?.current) ? "✓ " : ""
+            sheet.addAction(UIAlertAction(title: "\(prefix)\(opt)", style: .default) { [weak self] _ in
+                self?.camera?.set(s, to: opt)
+                self?.refreshHUDRailLabels()
+            })
+        }
+        sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        if let pop = sheet.popoverPresentationController {
+            pop.sourceView = view
+            pop.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
+        }
+        present(sheet, animated: true)
+    }
+
+    private func makeSplitImage(raw: CGImage, graded: CGImage) -> UIImage? {
+        let w = graded.width, h = graded.height
+        guard w > 4, h > 4 else { return nil }
+        let half = w / 2
+        UIGraphicsBeginImageContextWithOptions(CGSize(width: w, height: h), true, 1)
+        defer { UIGraphicsEndImageContext() }
+        if let leftCrop = raw.cropping(to: CGRect(x: 0, y: 0, width: raw.width / 2, height: raw.height)) {
+            UIImage(cgImage: leftCrop).draw(in: CGRect(x: 0, y: 0, width: half, height: h))
+        }
+        if let rightCrop = graded.cropping(to: CGRect(x: half, y: 0, width: w - half, height: h)) {
+            UIImage(cgImage: rightCrop).draw(in: CGRect(x: half, y: 0, width: w - half, height: h))
+        }
+        return UIGraphicsGetImageFromCurrentImageContext()
     }
 
     deinit {

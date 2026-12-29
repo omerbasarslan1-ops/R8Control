@@ -20,6 +20,12 @@ final class LUTManager {
 
     static let offName = "OFF"
     static let clog3BuiltInName = "C-Log3→709"
+    static let cleanNeutralName = "Clean Neutral"
+    static let tealOrangeName = "Teal & Orange"
+    static let warmFilmName = "Warm Film"
+    static let moodyGreenName = "Moody Green"
+    static let bwContrastName = "B&W Contrast"
+    static let builtInNames = [offName, clog3BuiltInName, cleanNeutralName, tealOrangeName, warmFilmName, moodyGreenName, bwContrastName]
 
     private init() {
         context = CIContext(options: [.useSoftwareRenderer: false])
@@ -36,7 +42,7 @@ final class LUTManager {
     }
 
     func reloadList() {
-        var names = [Self.offName, Self.clog3BuiltInName]
+        var names = Self.builtInNames
         if let urls = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) {
             let files = urls
                 .filter { $0.pathExtension.lowercased() == "cube" }
@@ -48,7 +54,7 @@ final class LUTManager {
     }
 
     func isCustomLUT(_ name: String) -> Bool {
-        return name != Self.offName && name != Self.clog3BuiltInName
+        return !Self.builtInNames.contains(name)
     }
 
     func importCube(from sourceURL: URL) -> Result<String, Error> {
@@ -84,8 +90,10 @@ final class LUTManager {
     func loadLUT(named name: String) -> CubeLUT? {
         if name == Self.offName { return nil }
         if let cached = cache[name] { return cached }
-        if name == Self.clog3BuiltInName {
-            let lut = Self.makeBuiltInCLog3To709()
+        if Self.builtInNames.contains(name) && name != Self.offName {
+            let lut = name == Self.clog3BuiltInName
+                ? Self.makeBuiltInCLog3To709()
+                : Self.makeStylizedLUT(name: name)
             cache[name] = lut
             return lut
         }
@@ -245,5 +253,264 @@ final class LUTManager {
         }
         let data = cube.withUnsafeBufferPointer { Data(buffer: $0) }
         return CubeLUT(name: Self.clog3BuiltInName, dimension: size, data: data, isBuiltIn: true)
+    }
+}
+
+// MARK: Procedural Cinematic LUT Generator
+extension LUTManager {
+    private static func makeStylizedLUT(name: String) -> CubeLUT {
+        let size = 17
+        var cube: [Float] = []
+        cube.reserveCapacity(size * size * size * 4)
+
+        func clamp01(_ v: Float) -> Float { return max(0, min(1, v)) }
+        func sCurve(_ x: Float, amount: Float) -> Float {
+            let centered = x - 0.5
+            return clamp01(x + amount * centered * (1.0 - 4.0 * centered * centered))
+        }
+
+        for bi in 0..<size {
+            for gi in 0..<size {
+                for ri in 0..<size {
+                    var r = Float(ri) / Float(size - 1)
+                    var g = Float(gi) / Float(size - 1)
+                    var b = Float(bi) / Float(size - 1)
+                    let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+                    switch name {
+                    case cleanNeutralName:
+                        r = sCurve(r, amount: 0.14)
+                        g = sCurve(g, amount: 0.14)
+                        b = sCurve(b, amount: 0.14)
+                    case tealOrangeName:
+                        let shadow = max(0, 1.0 - luma * 1.45)
+                        let high = max(0, luma - 0.35)
+                        r = sCurve(r + high * 0.16 - shadow * 0.09, amount: 0.24)
+                        g = sCurve(g + high * 0.03 + shadow * 0.03, amount: 0.22)
+                        b = sCurve(b - high * 0.12 + shadow * 0.15, amount: 0.24)
+                    case warmFilmName:
+                        r = sCurve(r * 1.06 + 0.03, amount: 0.16)
+                        g = sCurve(g * 1.01 + 0.01, amount: 0.14)
+                        b = sCurve(b * 0.90 + 0.03, amount: 0.12)
+                    case moodyGreenName:
+                        r = luma + (r - luma) * 0.72
+                        g = luma + (g - luma) * 0.80 + 0.025
+                        b = luma + (b - luma) * 0.68
+                        r = sCurve(r * 0.95, amount: 0.22)
+                        g = sCurve(g * 0.98, amount: 0.20)
+                        b = sCurve(b * 0.93, amount: 0.22)
+                    case bwContrastName:
+                        let bw = sCurve(luma, amount: 0.42)
+                        r = bw; g = bw; b = bw
+                    default:
+                        break
+                    }
+
+                    cube.append(clamp01(r))
+                    cube.append(clamp01(g))
+                    cube.append(clamp01(b))
+                    cube.append(1.0)
+                }
+            }
+        }
+        let data = cube.withUnsafeBufferPointer { Data(buffer: $0) }
+        return CubeLUT(name: name, dimension: size, data: data, isBuiltIn: true)
+    }
+
+    func thumbnail(for image: CGImage, lutName: String) -> UIImage {
+        let out = lutName == Self.offName ? image : apply(image, lutName: lutName, intensity: 1.0)
+        return UIImage(cgImage: out)
+    }
+}
+
+// MARK: Visual LUT Studio Drawer
+final class LUTStudioViewController: UIViewController, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
+    private var luts: [String] = []
+    private var selectedName: String
+    private var intensity: Float
+    private var splitEnabled: Bool
+    private let sampleImage: CGImage?
+    private var thumbCache: [String: UIImage] = [:]
+
+    var onSelect: ((String) -> Void)?
+    var onIntensityChange: ((Float) -> Void)?
+    var onSplitToggle: ((Bool) -> Void)?
+    var onImportTap: (() -> Void)?
+    var onDeleteTap: ((String) -> Void)?
+
+    private let header = UIView()
+    private let titleLabel = UILabel()
+    private let closeBtn = ActionButton("DONE") {}
+    private let importBtn = ActionButton("+ .CUBE") {}
+    private let splitBtn = ActionButton("A/B SPLIT") {}
+    private let deleteBtn = ActionButton("DEL") {}
+    private let sliderLabel = UILabel()
+    private let slider = UISlider()
+    private var collection: UICollectionView!
+
+    init(selected: String, intensity: Float, splitEnabled: Bool, sampleImage: CGImage?) {
+        self.selectedName = selected
+        self.intensity = intensity
+        self.splitEnabled = splitEnabled
+        self.sampleImage = sampleImage
+        super.init(nibName: nil, bundle: nil)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = UIColor(white: 0.07, alpha: 1)
+        LUTManager.shared.reloadList()
+        luts = LUTManager.shared.availableLUTs
+
+        titleLabel.text = "LUT STUDIO"
+        titleLabel.font = UIFont.systemFont(ofSize: 15, weight: .heavy)
+        titleLabel.textColor = .white
+
+        closeBtn.onTap = { [weak self] in self?.dismiss(animated: true) }
+        importBtn.onTap = { [weak self] in
+            self?.dismiss(animated: true) { self?.onImportTap?() }
+        }
+        splitBtn.isOn = splitEnabled
+        splitBtn.onTap = { [weak self] in
+            guard let self = self else { return }
+            self.splitEnabled.toggle()
+            self.splitBtn.isOn = self.splitEnabled
+            self.onSplitToggle?(self.splitEnabled)
+        }
+        deleteBtn.onTap = { [weak self] in
+            guard let self = self, LUTManager.shared.isCustomLUT(self.selectedName) else { return }
+            let name = self.selectedName
+            self.onDeleteTap?(name)
+            LUTManager.shared.reloadList()
+            self.luts = LUTManager.shared.availableLUTs
+            self.selectedName = LUTManager.offName
+            self.deleteBtn.isHidden = true
+            self.collection.reloadData()
+        }
+        deleteBtn.isHidden = !LUTManager.shared.isCustomLUT(selectedName)
+
+        sliderLabel.font = UIFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
+        sliderLabel.textColor = UIColor(white: 0.85, alpha: 1)
+        sliderLabel.text = "INTENSITY: \(Int(intensity * 100))%"
+
+        slider.minimumValue = 0
+        slider.maximumValue = 1
+        slider.value = intensity
+        slider.minimumTrackTintColor = UIColor(red: 1.0, green: 0.56, blue: 0.10, alpha: 1)
+        slider.addTarget(self, action: #selector(sliderChanged), for: .valueChanged)
+
+        let layout = UICollectionViewFlowLayout()
+        layout.minimumInteritemSpacing = 10
+        layout.minimumLineSpacing = 12
+        layout.sectionInset = UIEdgeInsets(top: 10, left: 12, bottom: 16, right: 12)
+        collection = UICollectionView(frame: .zero, collectionViewLayout: layout)
+        collection.backgroundColor = .clear
+        collection.dataSource = self
+        collection.delegate = self
+        collection.register(LUTCell.self, forCellWithReuseIdentifier: LUTCell.reuseId)
+
+        [titleLabel, splitBtn, importBtn, deleteBtn, closeBtn].forEach { header.addSubview($0) }
+        [header, sliderLabel, slider, collection].forEach { view.addSubview($0) }
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let area = view.bounds.inset(by: view.safeAreaInsets)
+        header.frame = CGRect(x: area.minX, y: area.minY + 8, width: area.width, height: 38)
+        closeBtn.frame = CGRect(x: area.width - 66, y: 2, width: 58, height: 34)
+        importBtn.frame = CGRect(x: closeBtn.frame.minX - 76, y: 2, width: 70, height: 34)
+        splitBtn.frame = CGRect(x: importBtn.frame.minX - 82, y: 2, width: 76, height: 34)
+        deleteBtn.frame = CGRect(x: splitBtn.frame.minX - 50, y: 2, width: 44, height: 34)
+        titleLabel.frame = CGRect(x: 14, y: 0, width: max(80, deleteBtn.frame.minX - 18), height: 38)
+
+        sliderLabel.frame = CGRect(x: area.minX + 14, y: header.frame.maxY + 10, width: 130, height: 24)
+        slider.frame = CGRect(x: sliderLabel.frame.maxX + 8, y: header.frame.maxY + 6, width: max(100, area.width - 166), height: 32)
+        collection.frame = CGRect(x: area.minX, y: slider.frame.maxY + 8, width: area.width, height: max(80, area.maxY - slider.frame.maxY - 8))
+    }
+
+    @objc private func sliderChanged() {
+        intensity = slider.value
+        sliderLabel.text = "INTENSITY: \(Int(intensity * 100))%"
+        onIntensityChange?(intensity)
+    }
+
+    func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
+        return luts.count
+    }
+
+    func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
+        let cell = collectionView.dequeueReusableCell(withReuseIdentifier: LUTCell.reuseId, for: indexPath) as! LUTCell
+        let name = luts[indexPath.item]
+        cell.configure(name: name, selected: name == selectedName, image: thumbCache[name])
+        if thumbCache[name] == nil, let src = sampleImage {
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                let small = LUTManager.shared.thumbnail(for: src, lutName: name)
+                DispatchQueue.main.async {
+                    guard let self = self else { return }
+                    self.thumbCache[name] = small
+                    if let idx = self.luts.firstIndex(of: name),
+                       let visible = self.collection.cellForItem(at: IndexPath(item: idx, section: 0)) as? LUTCell {
+                        visible.setPreview(small)
+                    }
+                }
+            }
+        }
+        return cell
+    }
+
+    func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout, sizeForItemAt indexPath: IndexPath) -> CGSize {
+        let w = max(collectionView.bounds.width, view.bounds.width, 320)
+        let cols: CGFloat = w > 550 ? 4 : 2
+        let cellW = max(90, floor((w - 24 - 10 * (cols - 1)) / cols))
+        return CGSize(width: cellW, height: cellW * 0.68)
+    }
+
+    func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+        guard indexPath.item >= 0, indexPath.item < luts.count else { return }
+        selectedName = luts[indexPath.item]
+        deleteBtn.isHidden = !LUTManager.shared.isCustomLUT(selectedName)
+        onSelect?(selectedName)
+        collectionView.reloadData()
+    }
+}
+
+private final class LUTCell: UICollectionViewCell {
+    static let reuseId = "LUTCell"
+    private let preview = UIImageView()
+    private let label = UILabel()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = UIColor(white: 0.14, alpha: 1)
+        layer.cornerRadius = 10
+        layer.borderColor = UIColor(red: 1.0, green: 0.56, blue: 0.10, alpha: 1).cgColor
+        clipsToBounds = true
+        preview.contentMode = .scaleAspectFill
+        preview.clipsToBounds = true
+        preview.backgroundColor = UIColor(white: 0.18, alpha: 1)
+        label.font = UIFont.systemFont(ofSize: 11, weight: .bold)
+        label.textColor = .white
+        label.backgroundColor = UIColor(white: 0, alpha: 0.65)
+        label.textAlignment = .center
+        contentView.addSubview(preview)
+        contentView.addSubview(label)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        preview.frame = contentView.bounds
+        label.frame = CGRect(x: 0, y: contentView.bounds.height - 22, width: contentView.bounds.width, height: 22)
+    }
+
+    func configure(name: String, selected: Bool, image: UIImage?) {
+        label.text = name
+        preview.image = image
+        layer.borderWidth = selected ? 2.5 : 0
+    }
+
+    func setPreview(_ image: UIImage) {
+        preview.image = image
     }
 }
