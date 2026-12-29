@@ -21,7 +21,7 @@ final class PTPIPTransport: USBTransport {
     override func start() {
         closed = false
         command = open { [weak self] c in self?.initCommand(c) }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
             if let self = self, !self.ready { self.fail("no answer from \(self.host)") }
         }
     }
@@ -67,7 +67,11 @@ final class PTPIPTransport: USBTransport {
         c.stateUpdateHandler = { [weak self, weak c] state in
             guard let c = c else { return }
             switch state {
-            case .ready: then(c)
+            case .ready:
+                DebugLog.shared.add("PTP/IP: TCP connected")
+                then(c)
+            case .waiting(let error):
+                DebugLog.shared.add("PTP/IP: waiting (\(error.localizedDescription)). Check Local Network permission and the IP")
             case .failed(let error): self?.fail(error.localizedDescription)
             default: break
             }
@@ -125,13 +129,15 @@ final class PTPIPTransport: USBTransport {
         body.appendLE16(0)
         body.appendLE(0x0001_0000)
         write(c, 1, body)
+        DebugLog.shared.add("PTP/IP: handshake sent, waiting for the camera (confirm on its screen if asked)")
         read(c) { [weak self] type, reply in
             guard let self = self else { return }
             guard type == 2, reply.count >= 4 else {
-                self.fail("camera rejected the connection")
+                self.fail("camera rejected the connection (packet type \(type))")
                 return
             }
             let number = reply.le32(0)
+            DebugLog.shared.add("PTP/IP: camera accepted, opening event channel")
             self.event = self.open { [weak self] e in self?.initEvent(e, number) }
         }
     }

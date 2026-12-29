@@ -147,7 +147,9 @@ final class USBCamera: Camera {
         lastRecordingState = false
         delegate?.cameraRecording(false)
         setProp(outputDeviceProp, 0)
-        send(Op.remoteMode, [0], highPriority: true, retries: 1) { [weak self] _, _ in self?.usb.stop() }
+        send(Op.remoteMode, [0], highPriority: true, retries: 1) { _, _ in self.usb.stop() }
+        // Stop even if that reply never arrives; this also keeps self alive until then.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.usb.stop() }
     }
 
     private func resetState() {

@@ -33,6 +33,7 @@ API_AVAILABLE(ios(15.2))
     self.browser.browsedDeviceTypeMask = (ICDeviceTypeMask)(ICDeviceTypeMaskCamera | ICDeviceLocationTypeMaskLocal);
     [self.browser requestControlAuthorizationWithCompletion:^(ICAuthorizationStatus status) {
         dispatch_async(dispatch_get_main_queue(), ^{
+            if (!self.browser) return; // stopped while waiting for permission
             if ([status isEqualToString:ICAuthorizationStatusAuthorized]) {
                 [self.browser start];
             } else if (self.onLost) {
@@ -45,12 +46,21 @@ API_AVAILABLE(ios(15.2))
 - (void)stop {
     self.catalogReady = NO;
     [self.camera requestCloseSession];
+    // ImageCaptureCore does not zero these, so clear them or it may message freed memory.
+    self.camera.delegate = nil;
+    self.browser.delegate = nil;
     [self.browser stop];
+    self.browser = nil;
     self.camera = nil;
     [self.filesById removeAllObjects];
     [self.thumbCallbacks removeAllObjects];
     self.activeThumbs = 0;
     [self.downloadCallbacks removeAllObjects];
+}
+
+- (void)dealloc {
+    _camera.delegate = nil;
+    _browser.delegate = nil;
 }
 
 - (void)send:(NSData *)command outData:(NSData *)outData

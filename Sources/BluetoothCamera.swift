@@ -11,6 +11,7 @@ final class BluetoothCamera: NSObject, Camera, CBCentralManagerDelegate, CBPerip
     private var device: CBPeripheral?
     private var controlChar: CBCharacteristic?
     private var recording = false
+    private var writeType: CBCharacteristicWriteType = .withoutResponse
 
     func connect() {
         recording = false
@@ -25,16 +26,43 @@ final class BluetoothCamera: NSObject, Camera, CBCentralManagerDelegate, CBPerip
     }
 
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
-        if central.state == .poweredOn { central.scanForPeripherals(withServices: [service], options: nil) }
-        else { delegate?.cameraStatus("Turn Bluetooth on and allow access") }
+        guard central.state == .poweredOn else { delegate?.cameraStatus("Turn Bluetooth on and allow access"); return }
+        // A camera iOS is already connected to does not advertise, so look for it first.
+        if let known = central.retrieveConnectedPeripherals(withServices: [service]).first { attach(known); return }
+        DebugLog.shared.add("BT: scanning")
+        central.scanForPeripherals(withServices: [service], options: nil)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in
+            guard let self = self, self.device == nil, self.central === central else { return }
+            self.delegate?.cameraStatus("No camera found. On the R8, start wireless remote pairing")
+        }
     }
 
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
                         advertisementData: [String: Any], rssi RSSI: NSNumber) {
+        attach(peripheral)
+    }
+
+    private func attach(_ peripheral: CBPeripheral) {
         device = peripheral
         peripheral.delegate = self
-        central.stopScan()
-        central.connect(peripheral, options: nil)
+        central?.stopScan()
+        DebugLog.shared.add("BT: connecting to \(peripheral.name ?? "camera")")
+        central?.connect(peripheral, options: nil)
+    }
+
+    func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
+        DebugLog.shared.add("BT: connect failed \(error?.localizedDescription ?? "")")
+        delegate?.cameraStatus("Bluetooth connect failed. Forget the camera in iOS Settings and pair again")
+        device = nil
+    }
+
+    func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
+        if let error = error {
+            DebugLog.shared.add("BT: write failed \(error.localizedDescription)")
+            delegate?.cameraStatus("Bluetooth: \(error.localizedDescription)")
+        } else if characteristic.uuid == pairing {
+            delegate?.cameraStatus("Bluetooth remote paired (no picture)")
+        }
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
@@ -57,15 +85,19 @@ final class BluetoothCamera: NSObject, Camera, CBCentralManagerDelegate, CBPerip
                 data.append(contentsOf: Array("R8Control".utf8))
                 peripheral.writeValue(data, for: c, type: .withResponse)
             }
-            if c.uuid == control { controlChar = c }
+            if c.uuid == control {
+                controlChar = c
+                writeType = c.properties.contains(.writeWithoutResponse) ? .withoutResponse : .withResponse
+                DebugLog.shared.add("BT: control properties \(c.properties.rawValue)")
+            }
         }
-        delegate?.cameraStatus("Bluetooth remote ready (no picture)")
     }
 
     private func press(_ down: UInt8, _ up: UInt8) {
         guard let p = device, let c = controlChar else { delegate?.cameraStatus("Not paired yet"); return }
-        p.writeValue(Data([down]), for: c, type: .withoutResponse)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { p.writeValue(Data([up]), for: c, type: .withoutResponse) }
+        let type = writeType
+        p.writeValue(Data([down]), for: c, type: type)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { p.writeValue(Data([up]), for: c, type: type) }
     }
 
     func takePhoto() { press(0x8C, 0x0C) }
