@@ -20,12 +20,13 @@ final class LUTManager {
 
     static let offName = "OFF"
     static let clog3BuiltInName = "C-Log3→709"
+    static let clog3CinemaGamutName = "C-Log3 CG→709"
     static let cleanNeutralName = "Clean Neutral"
     static let tealOrangeName = "Teal & Orange"
     static let warmFilmName = "Warm Film"
     static let moodyGreenName = "Moody Green"
     static let bwContrastName = "B&W Contrast"
-    static let builtInNames = [offName, clog3BuiltInName, cleanNeutralName, tealOrangeName, warmFilmName, moodyGreenName, bwContrastName]
+    static let builtInNames = [offName, clog3BuiltInName, clog3CinemaGamutName, cleanNeutralName, tealOrangeName, warmFilmName, moodyGreenName, bwContrastName]
 
     private init() {
         context = CIContext(options: [.useSoftwareRenderer: false])
@@ -91,8 +92,8 @@ final class LUTManager {
         if name == Self.offName { return nil }
         if let cached = cache[name] { return cached }
         if Self.builtInNames.contains(name) && name != Self.offName {
-            let lut = name == Self.clog3BuiltInName
-                ? Self.makeBuiltInCLog3To709()
+            let lut = (name == Self.clog3BuiltInName || name == Self.clog3CinemaGamutName)
+                ? Self.makeBuiltInCLog3To709(cinemaGamut: name == Self.clog3CinemaGamutName)
                 : Self.makeStylizedLUT(name: name)
             cache[name] = lut
             return lut
@@ -200,8 +201,8 @@ final class LUTManager {
         return CubeLUT(name: name, dimension: size, data: data, isBuiltIn: false)
     }
 
-    // MARK: Built-in Canon C-Log3 -> Rec.709 preview approximation
-    private static func makeBuiltInCLog3To709() -> CubeLUT {
+    // MARK: Built-in Canon C-Log3 -> Rec.709 (official Canon Log 3 curve, neutral BT.709 default)
+    private static func makeBuiltInCLog3To709(cinemaGamut: Bool = false) -> CubeLUT {
         let size = 17
         var cube = [Float]()
         cube.reserveCapacity(size * size * size * 4)
@@ -217,10 +218,10 @@ final class LUTManager {
         }
 
         func linearToRec709(_ lin: Float) -> Float {
-            let v = max(0, min(1, lin))
-            // Soft shoulder + Rec.709 OETF
-            let rolled = v / (v + 0.18) * 1.18
-            let c = max(0, min(1, rolled))
+            // Pure neutral Rec.709 OETF with gentle highlight shoulder (no color cast/tilt)
+            let v = max(0.0, lin)
+            let mapped = v <= 0.8 ? v : (0.8 + (v - 0.8) / (1.0 + (v - 0.8) * 1.4))
+            let c = max(0.0, min(1.0, mapped))
             if c < 0.018 { return 4.5 * c }
             return 1.099 * pow(c, 0.45) - 0.099
         }
@@ -237,12 +238,13 @@ final class LUTManager {
                     var lg = clog3ToLinear(gIn)
                     var lb = clog3ToLinear(bIn)
 
-                    // Subtle Cinema Gamut -> Rec.709 matrix approximation
-                    let r709 = 1.48 * lr - 0.34 * lg - 0.14 * lb
-                    let g709 = -0.11 * lr + 1.19 * lg - 0.08 * lb
-                    let b709 = -0.02 * lr - 0.18 * lg + 1.20 * lb
-
-                    lr = r709; lg = g709; lb = b709
+                    if cinemaGamut {
+                        // Gentle Cinema Gamut -> Rec.709 conversion (only when camera gamut is Cinema Gamut)
+                        let r709 = 1.24 * lr - 0.18 * lg - 0.06 * lb
+                        let g709 = -0.06 * lr + 1.11 * lg - 0.05 * lb
+                        let b709 = -0.01 * lr - 0.09 * lg + 1.10 * lb
+                        lr = r709; lg = g709; lb = b709
+                    }
 
                     cube.append(linearToRec709(lr))
                     cube.append(linearToRec709(lg))
@@ -252,7 +254,8 @@ final class LUTManager {
             }
         }
         let data = cube.withUnsafeBufferPointer { Data(buffer: $0) }
-        return CubeLUT(name: Self.clog3BuiltInName, dimension: size, data: data, isBuiltIn: true)
+        let label = cinemaGamut ? Self.clog3CinemaGamutName : Self.clog3BuiltInName
+        return CubeLUT(name: label, dimension: size, data: data, isBuiltIn: true)
     }
 }
 

@@ -528,7 +528,13 @@ final class USBCamera: Camera {
 
     func focus(step: Int) {
         let size = UInt32(min(max(abs(step), 1), 3))
-        send(Op.driveLens, [step < 0 ? size : 0x8000 | size], highPriority: true, retries: 1)
+        let param: UInt32 = step < 0 ? size : (0x8000 | size)
+        send(Op.driveLens, [param], highPriority: true, retries: 4) { [weak self] _, code in
+            if code != PTPCode.ok && code != 0 {
+                DebugLog.shared.add("Focus pull (0x9155) param=0x\(String(param, radix: 16)) -> \(PTPCode.describe(code))")
+                self?.delegate?.cameraStatus("Focus pull refused: \(PTPCode.describe(code))")
+            }
+        }
     }
 
     // MARK: Card Browser

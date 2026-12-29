@@ -128,9 +128,10 @@ enum Imaging {
                     paint(p, o, (dv, dv, dv))
                 }
                 if a.zebra > 0 && v >= threshold && ((x + y) / 4) % 2 == 0 { paint(p, o, (0, 0, 0)) }
-                if a.peaking && x < w - 1 && y < h - 1 {
-                    let edge = abs(v - Int(luma[i + 1])) + abs(v - Int(luma[i + w]))
-                    if edge > 40 { paint(p, o, peakRGB) }
+                if a.peaking && x > 0 && x < w - 1 && y > 0 && y < h - 1 {
+                    let gx = abs(Int(luma[i + 1]) - Int(luma[i - 1]))
+                    let gy = abs(Int(luma[i + w]) - Int(luma[i - w]))
+                    if (gx + gy) > 22 { paint(p, o, peakRGB) }
                 }
             }
         }

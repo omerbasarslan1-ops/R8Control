@@ -29,7 +29,7 @@ jobs:
           name: R8Control-ipa
           path: R8Control.ipa
       - name: Publish release
-        if: github.ref == 'refs/heads/v3'
+        if: github.ref == 'refs/heads/v4'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "build-${{ github.run_number }}" R8Control.ipa --target "$GITHUB_SHA" --title "R8 Control build ${{ github.run_number }}" --notes "Install R8Control.ipa with Sideloadly."

@@ -154,8 +154,10 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         [hudLeftRail, hudRightRail].forEach {
             $0.isHidden = true
             $0.alpha = 0
-            $0.backgroundColor = UIColor(white: 0.04, alpha: 0.85)
-            $0.layer.cornerRadius = 10
+            $0.backgroundColor = UIColor(white: 0.05, alpha: 0.82)
+            $0.layer.cornerRadius = 14
+            $0.layer.borderWidth = 1
+            $0.layer.borderColor = UIColor(white: 1, alpha: 0.14).cgColor
             $0.clipsToBounds = true
             view.addSubview($0)
         }
@@ -849,27 +851,27 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         tools.itemSize = CGSize(width: isPad ? 90 : 70, height: isPad ? 48 : 42)
         actions.itemSize = CGSize(width: isPad ? 90 : 70, height: isPad ? 52 : 46)
 
-        let railW: CGFloat = isPad ? 88 : 68
-        hudLeftRail.itemSize = CGSize(width: railW - 6, height: isPad ? 52 : 44)
-        hudRightRail.itemSize = CGSize(width: railW - 6, height: isPad ? 52 : 44)
-        hudLeftRail.frame = CGRect(x: area.minX + 2, y: area.minY + 4, width: railW, height: max(80, area.height - 8))
-        hudRightRail.frame = CGRect(x: area.maxX - railW - 2, y: area.minY + 4, width: railW, height: max(80, area.height - 8))
+        let railW: CGFloat = isPad ? 86 : 66
+        hudLeftRail.itemSize = CGSize(width: railW - 8, height: isPad ? 52 : 44)
+        hudRightRail.itemSize = CGSize(width: railW - 8, height: isPad ? 52 : 44)
+        hudLeftRail.frame = CGRect(x: area.minX + 4, y: view.bounds.minY + 6, width: railW, height: max(80, view.bounds.height - 12))
+        hudRightRail.frame = CGRect(x: area.maxX - railW - 4, y: view.bounds.minY + 6, width: railW, height: max(80, view.bounds.height - 12))
 
         let video: CGRect
         if hudMode == .sidePanels {
-            let insetX = railW + 6
-            video = CGRect(x: area.minX + insetX, y: area.minY + 2, width: max(80, area.width - insetX * 2), height: max(80, area.height - 4))
+            let insetX = railW + 8
+            video = CGRect(x: area.minX + insetX, y: 0, width: max(80, area.width - insetX * 2), height: view.bounds.height)
         } else if landscape {
             tools.frame = CGRect(x: area.minX + 4, y: area.minY + topBarH + 4, width: side, height: area.height - topBarH - 8)
             actions.frame = CGRect(x: area.maxX - side - 4, y: area.minY + topBarH + 4, width: side, height: area.height - topBarH - 8)
             settingsBar.frame = CGRect(x: area.minX + side + 12, y: area.maxY - settingsH - 4, width: area.width - 2 * side - 24, height: settingsH)
-            video = hidden ? area
+            video = hidden ? view.bounds
                 : CGRect(x: area.minX + side + 12, y: area.minY + topBarH + 4, width: area.width - 2 * side - 24, height: area.height - topBarH - settingsH - 14)
         } else {
             let maxHFactor: CGFloat = isPad ? 0.58 : 0.50
             let wFactor: CGFloat = isPad ? 0.72 : 0.72
             let h = min(area.width * wFactor, area.height * maxHFactor)
-            video = hidden ? area : CGRect(x: area.minX + 6, y: area.minY + topBarH + 6, width: area.width - 12, height: h)
+            video = hidden ? view.bounds : CGRect(x: area.minX + 6, y: area.minY + topBarH + 6, width: area.width - 12, height: h)
             let bottomSpace = area.maxY - video.maxY
             let rowGap: CGFloat = bottomSpace > 210 ? 10 : 6
             let controlsTotal = settingsH + toolH + actionH + rowGap * 2
@@ -1291,7 +1293,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
             self.camera?.setVideoSystem(self.videoSystem)
             self.refreshHUDRailLabels()
         }
-        hudISBtn = ActionButton("IS\n--") { [weak self] in self?.openSettingAndPrompt(.stabilization) }
+        hudISBtn = ActionButton("AF OP\n--") { [weak self] in self?.openSettingAndPrompt(.afOperation) }
         hudLeftRail.buttons = [hudRecBtn, hudFpsBtn, hudSysBtn, hudISBtn]
 
         hudShutterBtn = ActionButton("SS\n--") { [weak self] in self?.openSettingAndPrompt(.shutter) }
@@ -1314,7 +1316,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         hudRecBtn.isOn = recording
         hudFpsBtn.setTitle("FPS\n\(states[.framerate]?.current ?? "--")", for: .normal)
         hudSysBtn.setTitle("SYS\n\(videoSystem.rawValue)", for: .normal)
-        hudISBtn.setTitle("IS\n\(states[.stabilization]?.current ?? "--")", for: .normal)
+        hudISBtn.setTitle("AF OP\n\(states[.afOperation]?.current ?? "--")", for: .normal)
         hudShutterBtn.setTitle("SS\n\(states[.shutter]?.current ?? "--")", for: .normal)
         hudIrisBtn.setTitle("IRIS\n\(states[.aperture]?.current ?? "--")", for: .normal)
         hudIsoBtn.setTitle("ISO\n\(states[.iso]?.current ?? "--")", for: .normal)
