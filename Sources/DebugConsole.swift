@@ -119,7 +119,7 @@ enum CrashLogger {
         }
         NSSetUncaughtExceptionHandler { ex in
             let summary = "\(ex.name.rawValue): \(ex.reason ?? "no reason")\n" + ex.callStackSymbols.prefix(12).joined(separator: "\n")
-            UserDefaults.standard.set(summary, forKey: key)
+            UserDefaults.standard.set(summary, forKey: "r8.lastCrash")
             UserDefaults.standard.synchronize()
         }
     }
