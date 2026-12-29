@@ -69,8 +69,8 @@ final class ActionButton: UIButton {
     }
 }
 
-/// A scrolling row or column of equally sized buttons with optional iOS-style jiggle & drag reordering.
-final class ButtonStrip: UIScrollView {
+/// A scrolling row or column of equally sized buttons with free full-range drag reordering & auto-scroll.
+final class ButtonStrip: UIScrollView, UIGestureRecognizerDelegate {
     var vertical = false
     var itemSize = CGSize(width: 74, height: 42)
     var spacing: CGFloat = 6
@@ -86,6 +86,9 @@ final class ButtonStrip: UIScrollView {
 
     private var draggingButton: ActionButton?
     private var draggingIndex: Int?
+    private var dragDisplayLink: CADisplayLink?
+    private var lastTouchInSelf: CGPoint = .zero
+    private var autoScrollVelocity: CGFloat = 0
     private let haptic = UIImpactFeedbackGenerator(style: .light)
 
     var buttons: [ActionButton] = [] {
@@ -95,39 +98,66 @@ final class ButtonStrip: UIScrollView {
                 addSubview(b)
                 b.isJiggling = isEditingOrder && reorderEnabled
                 if reorderEnabled {
-                    attachDragRecognizerIfNeeded(to: b)
+                    attachDragRecognizersIfNeeded(to: b)
                 }
             }
             setNeedsLayout()
         }
     }
 
-    private func attachDragRecognizerIfNeeded(to button: ActionButton) {
-        if button.gestureRecognizers?.contains(where: { $0 is UILongPressGestureRecognizer }) == true {
-            return
+    private func attachDragRecognizersIfNeeded(to button: ActionButton) {
+        if button.gestureRecognizers?.contains(where: { $0 is UILongPressGestureRecognizer }) != true {
+            let lp = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPress(_:)))
+            lp.minimumPressDuration = 0.30
+            lp.allowableMovement = 32
+            lp.delegate = self
+            button.addGestureRecognizer(lp)
         }
-        let lp = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPress(_:)))
-        lp.minimumPressDuration = 0.40
-        lp.allowableMovement = 28
-        button.addGestureRecognizer(lp)
+        if button.gestureRecognizers?.contains(where: { $0 is UIPanGestureRecognizer }) != true {
+            let pan = UIPanGestureRecognizer(target: self, action: #selector(handleEditPan(_:)))
+            pan.delegate = self
+            button.addGestureRecognizer(pan)
+        }
+    }
+
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        if gestureRecognizer is UIPanGestureRecognizer && gestureRecognizer.view is ActionButton {
+            return reorderEnabled && isEditingOrder
+        }
+        return super.gestureRecognizerShouldBegin(gestureRecognizer)
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        return false
     }
 
     @objc private func handleLongPress(_ g: UILongPressGestureRecognizer) {
         guard reorderEnabled, let btn = g.view as? ActionButton else { return }
-        let loc = g.location(in: self)
+        handleDragGesture(g, button: btn)
+    }
 
+    @objc private func handleEditPan(_ g: UIPanGestureRecognizer) {
+        guard reorderEnabled, isEditingOrder, let btn = g.view as? ActionButton else { return }
+        handleDragGesture(g, button: btn)
+    }
+
+    private func handleDragGesture(_ g: UIGestureRecognizer, button btn: ActionButton) {
+        let loc = g.location(in: self)
         switch g.state {
         case .began:
             if !isEditingOrder {
                 isEditingOrder = true
                 onEnterEditMode?()
             }
+            isScrollEnabled = false
             haptic.impactOccurred()
             draggingButton = btn
             draggingIndex = buttons.firstIndex(where: { $0 === btn })
+            lastTouchInSelf = loc
             btn.isJiggling = false
             bringSubviewToFront(btn)
-            UIView.animate(withDuration: 0.16, delay: 0, usingSpringWithDamping: 0.72, initialSpringVelocity: 0.6,
+            UIView.animate(withDuration: 0.14, delay: 0, usingSpringWithDamping: 0.72, initialSpringVelocity: 0.6,
                            options: [.allowUserInteraction], animations: {
                 btn.transform = CGAffineTransform(scaleX: 1.12, y: 1.12)
                 btn.alpha = 0.92
@@ -136,27 +166,11 @@ final class ButtonStrip: UIScrollView {
                 btn.layer.shadowRadius = 8
                 btn.layer.shadowOffset = CGSize(width: 0, height: 4)
             }, completion: nil)
+            startAutoScroll()
 
         case .changed:
-            guard let active = draggingButton, let fromIdx = draggingIndex else { return }
-            active.center = vertical
-                ? CGPoint(x: bounds.width / 2, y: loc.y)
-                : CGPoint(x: loc.x, y: bounds.height / 2)
-
-            let strideLen = (vertical ? itemSize.height : itemSize.width) + spacing
-            let rawPos = vertical ? loc.y : loc.x
-            let targetIdx = max(0, min(buttons.count - 1, Int(rawPos / max(1, strideLen))))
-
-            if targetIdx != fromIdx {
-                let moved = buttons.remove(at: fromIdx)
-                buttons.insert(moved, at: targetIdx)
-                draggingIndex = targetIdx
-                haptic.impactOccurred()
-                UIView.animate(withDuration: 0.22, delay: 0, usingSpringWithDamping: 0.80, initialSpringVelocity: 0.5,
-                               options: [.allowUserInteraction], animations: {
-                    self.layoutButtons(excluding: active)
-                }, completion: nil)
-            }
+            lastTouchInSelf = loc
+            updateDragPosition()
 
         case .ended, .cancelled, .failed:
             finishDragging()
@@ -168,11 +182,94 @@ final class ButtonStrip: UIScrollView {
         }
     }
 
+    private func startAutoScroll() {
+        dragDisplayLink?.invalidate()
+        let link = CADisplayLink(target: self, selector: #selector(autoScrollTick))
+        link.add(to: .main, forMode: .common)
+        dragDisplayLink = link
+    }
+
+    @objc private func autoScrollTick() {
+        guard let active = draggingButton else {
+            dragDisplayLink?.invalidate()
+            dragDisplayLink = nil
+            return
+        }
+        let edgeZone: CGFloat = 44
+        let maxSpeed: CGFloat = 7.5
+        if vertical {
+            let yInView = lastTouchInSelf.y - contentOffset.y
+            if yInView < edgeZone {
+                autoScrollVelocity = -maxSpeed * (1.0 - max(0, yInView) / edgeZone)
+            } else if yInView > bounds.height - edgeZone {
+                autoScrollVelocity = maxSpeed * min(1.0, (yInView - (bounds.height - edgeZone)) / edgeZone)
+            } else {
+                autoScrollVelocity = 0
+            }
+            let maxOff = max(0, contentSize.height - bounds.height)
+            let nextY = max(0, min(maxOff, contentOffset.y + autoScrollVelocity))
+            if abs(nextY - contentOffset.y) > 0.1 {
+                let delta = nextY - contentOffset.y
+                contentOffset.y = nextY
+                lastTouchInSelf.y += delta
+                active.center = CGPoint(x: bounds.width / 2, y: lastTouchInSelf.y)
+                updateDragTargetIndex(active: active)
+            }
+        } else {
+            let xInView = lastTouchInSelf.x - contentOffset.x
+            if xInView < edgeZone {
+                autoScrollVelocity = -maxSpeed * (1.0 - max(0, xInView) / edgeZone)
+            } else if xInView > bounds.width - edgeZone {
+                autoScrollVelocity = maxSpeed * min(1.0, (xInView - (bounds.width - edgeZone)) / edgeZone)
+            } else {
+                autoScrollVelocity = 0
+            }
+            let maxOff = max(0, contentSize.width - bounds.width)
+            let nextX = max(0, min(maxOff, contentOffset.x + autoScrollVelocity))
+            if abs(nextX - contentOffset.x) > 0.1 {
+                let delta = nextX - contentOffset.x
+                contentOffset.x = nextX
+                lastTouchInSelf.x += delta
+                active.center = CGPoint(x: lastTouchInSelf.x, y: bounds.height / 2)
+                updateDragTargetIndex(active: active)
+            }
+        }
+    }
+
+    private func updateDragPosition() {
+        guard let active = draggingButton else { return }
+        active.center = vertical
+            ? CGPoint(x: bounds.width / 2, y: lastTouchInSelf.y)
+            : CGPoint(x: lastTouchInSelf.x, y: bounds.height / 2)
+        updateDragTargetIndex(active: active)
+    }
+
+    private func updateDragTargetIndex(active: ActionButton) {
+        guard let fromIdx = draggingIndex, !buttons.isEmpty else { return }
+        let strideLen = max(1, (vertical ? itemSize.height : itemSize.width) + spacing)
+        let rawPos = vertical ? lastTouchInSelf.y : lastTouchInSelf.x
+        let targetIdx = max(0, min(buttons.count - 1, Int(rawPos / strideLen)))
+        if targetIdx != fromIdx {
+            let moved = buttons.remove(at: fromIdx)
+            buttons.insert(moved, at: targetIdx)
+            draggingIndex = targetIdx
+            haptic.impactOccurred()
+            UIView.animate(withDuration: 0.18, delay: 0, usingSpringWithDamping: 0.82, initialSpringVelocity: 0.5,
+                           options: [.allowUserInteraction], animations: {
+                self.layoutButtons(excluding: active)
+            }, completion: nil)
+        }
+    }
+
     private func finishDragging() {
+        dragDisplayLink?.invalidate()
+        dragDisplayLink = nil
+        autoScrollVelocity = 0
+        isScrollEnabled = true
         guard let active = draggingButton else { return }
         draggingButton = nil
         draggingIndex = nil
-        UIView.animate(withDuration: 0.22, delay: 0, usingSpringWithDamping: 0.78, initialSpringVelocity: 0.6,
+        UIView.animate(withDuration: 0.20, delay: 0, usingSpringWithDamping: 0.80, initialSpringVelocity: 0.6,
                        options: [.allowUserInteraction], animations: {
             active.transform = .identity
             active.alpha = 1.0

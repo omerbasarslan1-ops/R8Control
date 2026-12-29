@@ -796,19 +796,21 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         }
         recPill.update(recording: recording, elapsed: elapsed)
 
-        var text = "\(fps) fps"
+        var parts: [String] = ["\(fps)fps"]
         if let cam = latestTelemetry {
             if let pct = cam.batteryPercent {
-                text += "  CAM \(pct)%"
+                parts.append("📷\(pct)%")
             } else if let txt = cam.batteryLevelText, !txt.isEmpty {
-                text += "  CAM \(txt)"
+                parts.append("📷\(txt)")
             }
-            if cam.overheatWarning { text += " ⚠" }
+            if cam.overheatWarning { parts.append("⚠") }
         }
         UIDevice.current.isBatteryMonitoringEnabled = true
         let level = UIDevice.current.batteryLevel
-        if level >= 0 { text += "  🔋\(Int(level * 100))%" }
-        timeLabel.text = text
+        if level >= 0 { parts.append("📱\(Int(level * 100))%") }
+        timeLabel.adjustsFontSizeToFitWidth = true
+        timeLabel.minimumScaleFactor = 0.62
+        timeLabel.text = parts.joined(separator: " ")
         updateCleanFeedTelemetry(elapsed: elapsed)
     }
 
@@ -835,7 +837,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         hudToggleButton.frame = CGRect(x: area.maxX - (isPad ? 58 : 48), y: area.minY + 1, width: isPad ? 52 : 42, height: topBarH - 2)
         doneEditButton.frame = CGRect(x: hudToggleButton.frame.minX - (isPad ? 68 : 58), y: area.minY + 1, width: isPad ? 62 : 52, height: topBarH - 2)
         let rightAnchorX = editingLayout ? doneEditButton.frame.minX - 6 : hudToggleButton.frame.minX - 6
-        let timeW: CGFloat = isPad ? 196 : 156
+        let timeW: CGFloat = isPad ? 240 : 188
         timeLabel.frame = CGRect(x: rightAnchorX - timeW, y: area.minY + 2, width: timeW, height: topBarH - 4)
         recPill.frame = CGRect(x: timeLabel.frame.minX - (isPad ? 122 : 112), y: area.minY + 1, width: isPad ? 116 : 106, height: topBarH - 2)
         let statusRight = recording ? recPill.frame.minX : timeLabel.frame.minX
@@ -1102,11 +1104,17 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         settingsBar.isEditingOrder = on
         tools.isEditingOrder = on
         actions.isEditingOrder = on
-        setAnimatedVisibility(doneEditButton, visible: on && !hidden)
-        if on {
+        doneEditButton.layer.removeAllAnimations()
+        if on && !hidden {
+            doneEditButton.transform = .identity
+            doneEditButton.alpha = 1
+            doneEditButton.isHidden = false
             haptic.impactOccurred()
-            status.text = "Drag buttons to reorder • Tap DONE when finished"
+            status.text = "Drag buttons anywhere • Tap DONE when finished"
         } else {
+            doneEditButton.alpha = 0
+            doneEditButton.isHidden = true
+            doneEditButton.transform = .identity
             status.text = "Layout saved"
         }
         view.setNeedsLayout()
@@ -1186,7 +1194,10 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
             else if let txt = t.batteryLevelText, !txt.isEmpty { camBat = "   •   CAM \(txt)" }
             if t.overheatWarning { camBat += " ⚠" }
         }
-        let topText = "\(tc)   •   \(camFPS)   •   LIVE \(fps) fps\(camBat)"
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        let phnLvl = UIDevice.current.batteryLevel
+        let phnBat = phnLvl >= 0 ? "   •   📱 \(Int(phnLvl * 100))%" : ""
+        let topText = "\(tc)   •   \(camFPS)   •   LIVE \(fps) fps\(camBat)\(phnBat)"
 
         let shutter = states[.shutter]?.current ?? "--"
         let iso = states[.iso]?.current ?? "--"

@@ -9,6 +9,8 @@ API_AVAILABLE(ios(15.2))
 @property (nonatomic, strong) NSMutableDictionary<NSString *, void (^)(UIImage * _Nullable)> *thumbCallbacks;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, void (^)(NSURL * _Nullable, NSError * _Nullable)> *downloadCallbacks;
 @property (nonatomic, assign, readwrite) BOOL catalogReady;
+@property (nonatomic, assign) BOOL notifyPending;
+@property (nonatomic, assign) NSInteger activeThumbs;
 @end
 
 @implementation USBTransport
@@ -47,6 +49,7 @@ API_AVAILABLE(ios(15.2))
     self.camera = nil;
     [self.filesById removeAllObjects];
     [self.thumbCallbacks removeAllObjects];
+    self.activeThumbs = 0;
     [self.downloadCallbacks removeAllObjects];
 }
 
@@ -89,7 +92,12 @@ API_AVAILABLE(ios(15.2))
 
 - (void)notifyMediaChanged {
     dispatch_async(dispatch_get_main_queue(), ^{
-        if (self.onMediaChanged) self.onMediaChanged();
+        if (self.notifyPending) return;
+        self.notifyPending = YES;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            self.notifyPending = NO;
+            if (self.onMediaChanged) self.onMediaChanged();
+        });
     });
 }
 
@@ -141,18 +149,22 @@ API_AVAILABLE(ios(15.2))
 
 - (void)fetchThumbnailForIdentifier:(NSString *)identifier
                          completion:(void (^)(UIImage * _Nullable))completion {
-    ICCameraFile *file = self.filesById[identifier];
-    if (!file) {
-        dispatch_async(dispatch_get_main_queue(), ^{ completion(nil); });
-        return;
-    }
-    if (file.thumbnail) {
-        UIImage *img = [UIImage imageWithCGImage:file.thumbnail];
-        dispatch_async(dispatch_get_main_queue(), ^{ completion(img); });
-        return;
-    }
-    self.thumbCallbacks[identifier] = completion;
-    [file requestThumbnail];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        ICCameraFile *file = self.filesById[identifier];
+        if (!file) { completion(nil); return; }
+        CGImageRef rawThumb = file.thumbnail;
+        if (rawThumb != NULL) {
+            CGImageRetain(rawThumb);
+            UIImage *img = [UIImage imageWithCGImage:rawThumb];
+            CGImageRelease(rawThumb);
+            completion(img);
+            return;
+        }
+        if (self.activeThumbs >= 4) { completion(nil); return; }
+        self.activeThumbs += 1;
+        self.thumbCallbacks[identifier] = completion;
+        [file requestThumbnail];
+    });
 }
 
 - (void)downloadFileForIdentifier:(NSString *)identifier
@@ -227,6 +239,7 @@ API_AVAILABLE(ios(15.2))
         self.camera = nil;
         [self.filesById removeAllObjects];
         [self.thumbCallbacks removeAllObjects];
+    self.activeThumbs = 0;
         if (self.onLost) self.onLost(@"Camera unplugged");
     });
 }
@@ -245,12 +258,19 @@ API_AVAILABLE(ios(15.2))
 }
 
 - (void)cameraDevice:(ICCameraDevice *)camera didReceiveThumbnail:(CGImageRef)thumbnail forItem:(ICCameraItem *)item error:(NSError *)error {
+    // Convert CGImageRef synchronously before ImageCaptureCore can release it!
+    UIImage *img = nil;
+    if (thumbnail != NULL) {
+        CGImageRetain(thumbnail);
+        img = [UIImage imageWithCGImage:thumbnail];
+        CGImageRelease(thumbnail);
+    }
     dispatch_async(dispatch_get_main_queue(), ^{
-        UIImage *img = thumbnail ? [UIImage imageWithCGImage:thumbnail] : nil;
         NSString *matchedKey = nil;
         for (NSString *key in self.filesById) {
             if (self.filesById[key] == item) { matchedKey = key; break; }
         }
+        if (self.activeThumbs > 0) self.activeThumbs -= 1;
         if (matchedKey) {
             void (^cb)(UIImage * _Nullable) = self.thumbCallbacks[matchedKey];
             [self.thumbCallbacks removeObjectForKey:matchedKey];

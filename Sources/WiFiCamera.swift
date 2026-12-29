@@ -1,3 +1,4 @@
+import Network
 import Foundation
 import UIKit
 
@@ -23,6 +24,33 @@ final class WiFiCamera: Camera {
         .framerate: "moviesize",
         .stabilization: "moviedigitalis"
     ]
+
+
+    private func probePTPIPPort() {
+        guard #available(iOS 12.0, *) else { return }
+        guard let hostStr = URL(string: base)?.host else { return }
+        let host = NWEndpoint.Host(hostStr)
+        guard let port = NWEndpoint.Port(rawValue: 15740) else { return }
+        let conn = NWConnection(host: host, port: port, using: .tcp)
+        conn.stateUpdateHandler = { [weak self] state in
+            switch state {
+            case .ready:
+                conn.cancel()
+                DispatchQueue.main.async {
+                    DebugLog.shared.add("WiFi PTP/IP port 15740 OPEN on \(hostStr)")
+                    self?.delegate?.cameraStatus("PTP/IP (15740) detected — CCAPI not active on camera")
+                }
+            case .failed:
+                conn.cancel()
+            default:
+                break
+            }
+        }
+        conn.start(queue: .global(qos: .utility))
+        DispatchQueue.global().asyncAfter(deadline: .now() + 2.5) {
+            if conn.state != .cancelled { conn.cancel() }
+        }
+    }
 
     init(address: String) {
         let normalized = address.contains(":") ? address : address + ":8080"
@@ -65,6 +93,7 @@ final class WiFiCamera: Camera {
                 self.timer = Timer.scheduledTimer(withTimeInterval: 2.5, repeats: true) { [weak self] _ in self?.refresh() }
             } else {
                 self.delegate?.cameraStatus("Wi-Fi failed (\(status)): check IP and CCAPI")
+                self.probePTPIPPort()
             }
         }
     }

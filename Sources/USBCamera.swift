@@ -55,7 +55,10 @@ final class USBCamera: Camera {
         .wb: 0xD109,
         .kelvin: 0xD10A,
         .framerate: 0xD1BB, // PTP_DPC_CANON_EOS_MovSize
-        .stabilization: 0xD1BE // EOS Movie Digital IS
+        .driveMode: 0xD106, // PTP_DPC_CANON_EOS_DriveMode
+        .meteringMode: 0xD107, // PTP_DPC_CANON_EOS_MeteringMode
+        .afOperation: 0xD108, // PTP_DPC_CANON_EOS_FocusMode
+        .pictureStyle: 0xD110 // PTP_DPC_CANON_EOS_PictureStyle
     ]
     private let captureTargetProp: UInt32 = 0xD11C
     private let outputDeviceProp: UInt32 = 0xD1B0
@@ -390,8 +393,8 @@ final class USBCamera: Camera {
                             delegate?.cameraTelemetry(telemetry)
                             DebugLog.shared.add("USB battery (0xD111) raw=\(value) -> \(txt)")
                         }
-                    } else if prop == 0xD1BB {
-                        DebugLog.shared.add(String(format: "USB MovSize (0xD1BB) raw=0x%X (%u)", value, value))
+                    } else if prop == 0xD1BB || prop == 0xD1BE || (prop >= 0xD1B0 && prop <= 0xD1FF && prop != recordProp && prop != outputDeviceProp) {
+                        DebugLog.shared.add(String(format: "USB prop 0x%04X = 0x%X (%u)", prop, value, value))
                     }
                     for (s, p) in props where p == prop { current[s] = value; changed.insert(s) }
                 } else if type == 0xC18A, size >= 20 {
@@ -399,6 +402,9 @@ final class USBCamera: Camera {
                     if count > 0, count < 512, 20 + count * 4 <= size {
                         let values = (0..<count).map { d.le32(offset + 20 + $0 * 4) }
                         if prop == captureTargetProp { captureTargetAvailable = values }
+                        if prop == 0xD1BB || prop == 0xD1BE {
+                            DebugLog.shared.add(String(format: "USB list 0x%04X count=%d", prop, count))
+                        }
                         for (s, p) in props where p == prop { available[s] = values; changed.insert(s) }
                     }
                 }
@@ -429,7 +435,11 @@ final class USBCamera: Camera {
                 self.current[setting] = raw
                 self.publish(setting)
             } else {
-                self.delegate?.cameraStatus("Refused \(setting.title): \(PTPCode.describe(code))")
+                if setting == .shutter && (code == PTPCode.invalidPropValue || code == PTPCode.accessDenied || code == PTPCode.generalError) {
+                    self.delegate?.cameraStatus("Shutter locked — check HF Anti-Flicker / mode dial")
+                } else {
+                    self.delegate?.cameraStatus("Refused \(setting.title): \(PTPCode.describe(code))")
+                }
             }
         }
     }
@@ -643,6 +653,19 @@ enum CanonValues {
         case .stabilization:
             let modes: [UInt32: String] = [0: "OFF", 1: "ON", 2: "ENH"]
             return modes[v] ?? "IS-\(v)"
+        case .driveMode:
+            let d: [UInt32: String] = [0: "Single", 1: "Cont", 4: "Low", 5: "High", 6: "High+", 0x10: "Self 10s", 0x11: "Self 2s"]
+            return d[v] ?? "D-\(v)"
+        case .meteringMode:
+            let m: [UInt32: String] = [1: "Spot", 3: "Eval", 4: "Partial", 5: "Center"]
+            return m[v] ?? "M-\(v)"
+        case .afOperation:
+            let a: [UInt32: String] = [0: "One-Shot", 1: "AI Focus", 2: "AI Servo", 3: "MF"]
+            return a[v] ?? "AF-\(v)"
+        case .pictureStyle:
+            let p: [UInt32: String] = [0x81: "Standard", 0x82: "Portrait", 0x83: "Landscape", 0x84: "Neutral",
+                                       0x85: "Faithful", 0x86: "Monochrome", 0x87: "Auto", 0x88: "Fine Detail"]
+            return p[v] ?? String(format: "PS-%X", v)
         }
     }
 

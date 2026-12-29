@@ -15,7 +15,7 @@ enum VideoSystem: String, CaseIterable {
 }
 
 enum Setting: String, CaseIterable, Codable {
-    case iso, shutter, aperture, wb, kelvin, ev, framerate, stabilization
+    case iso, shutter, aperture, wb, kelvin, ev, framerate, stabilization, driveMode, meteringMode, afOperation, pictureStyle
     var title: String {
         switch self {
         case .iso: return "ISO"
@@ -26,6 +26,10 @@ enum Setting: String, CaseIterable, Codable {
         case .ev: return "EV"
         case .framerate: return "FPS"
         case .stabilization: return "IS"
+        case .driveMode: return "DRIVE"
+        case .meteringMode: return "METER"
+        case .afOperation: return "AF OP"
+        case .pictureStyle: return "STYLE"
         }
     }
 }
@@ -126,7 +130,11 @@ final class DemoCamera: Camera {
         .kelvin: SettingState(current: "5600K", options: ["3200K", "4300K", "5600K", "6500K"]),
         .ev: SettingState(current: "+0.0", options: ["-2.0", "-1.0", "-0.3", "+0.0", "+0.3", "+1.0", "+2.0"]),
         .framerate: SettingState(current: "4K 24p", options: VideoSystem.ntsc.frameRates),
-        .stabilization: SettingState(current: "ON", options: ["OFF", "ON", "ENH"])
+        .stabilization: SettingState(current: "ON", options: ["OFF", "ON", "ENH"]),
+        .driveMode: SettingState(current: "Single", options: ["Single", "High+", "High", "Low", "Self 10s", "Self 2s"]),
+        .meteringMode: SettingState(current: "Eval", options: ["Eval", "Partial", "Spot", "Center"]),
+        .afOperation: SettingState(current: "One-Shot", options: ["One-Shot", "AI Focus", "AI Servo"]),
+        .pictureStyle: SettingState(current: "Standard", options: ["Standard", "Portrait", "Landscape", "Fine Detail", "Neutral", "Faithful", "Monochrome", "Auto"])
     ]
     private var videoSystem: VideoSystem = .ntsc
 
