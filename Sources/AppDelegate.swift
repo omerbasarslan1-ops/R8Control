@@ -9,6 +9,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         window = UIWindow(frame: UIScreen.main.bounds)
         window?.rootViewController = MainViewController()
         window?.makeKeyAndVisible()
+        if let root = window?.rootViewController?.view { root.addSubview(SplashView(frame: root.bounds)) }
         return true
     }
 }

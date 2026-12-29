@@ -7,18 +7,19 @@ import UniformTypeIdentifiers
 #endif
 
 final class MainViewController: UIViewController, CameraDelegate, UIDocumentPickerDelegate, UIGestureRecognizerDelegate {
-    private var camera: Camera?
+    var camera: Camera?
+    let pro = ProState()
     private var assists = Assists()
     private let recorder = PreviewRecorder()
     private let work = DispatchQueue(label: "frames", qos: .userInteractive)
     private var processing = false
 
-    private let stage = UIView()
-    private let picture = UIImageView()
+    let stage = UIView()
+    let picture = UIImageView()
     private let overlay = OverlayView(frame: .zero)
     private let personOverlay = PersonOverlayView(frame: .zero)
     private let personDetector = PersonAutoCapture()
-    private let haptic = UIImpactFeedbackGenerator(style: .medium)
+    let haptic = UIImpactFeedbackGenerator(style: .medium)
     private let focusReticle = FocusReticleView(frame: .zero)
     private let histogram = HistogramView(frame: .zero)
     private let waveform = UIImageView()
@@ -30,7 +31,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     private var latestTelemetry: CameraTelemetry?
     private var trackAFWithPerson = false
     private var lastPersonAFTime: TimeInterval = 0
-    private let status = UILabel()
+    let status = UILabel()
     private let recPill = RecordingPillView(frame: .zero)
     private let timeLabel = UILabel()
     private let hudToggleButton = ActionButton("HUD") {}
@@ -45,7 +46,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     private let settingsBar = ButtonStrip()
     private let picker = ButtonStrip()
 
-    private var states: [Setting: SettingState] = [:]
+    var states: [Setting: SettingState] = [:]
     private var openSetting: Setting?
     private var recording = false
     private var recordStart: Date?
@@ -61,7 +62,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     private var pan = CGPoint.zero
     private var flipped = false
     private var imageSize = CGSize(width: 3, height: 2)
-    private var lastImage: CGImage?
+    var lastImage: CGImage?
     private var interval: Timer?
     private var clock: Timer?
     private var frames = 0
@@ -157,6 +158,9 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
 
         clock = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
         use(DemoCamera())
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+            if let s = self { UpdateChecker.check(from: s, silent: true) }
+        }
     }
 
     // MARK: Buttons
@@ -184,6 +188,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
 
         let defaultToolButtons: [ActionButton] = [
             ActionButton("CONNECT") { [weak self] in self?.chooseConnection() },
+            ActionButton("★ TOOLS") { [weak self] in self?.presentToolbox() },
             lutButton,
             ActionButton("PRESETS") { [weak self] in self?.presentPresets() },
             ActionButton("CARD") { [weak self] in self?.presentCardBrowser() },
@@ -578,6 +583,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         stopFocusPull()
         personDetector.resetState()
         camera?.disconnect()
+        pro.afBox.path = nil
         states = [:]
         openSetting = nil
         cameraRecording(false)

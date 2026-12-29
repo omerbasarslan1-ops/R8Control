@@ -99,6 +99,7 @@ final class USBCamera: Camera {
     private var lastEvent = Date.distantPast
     private var lastKeepOn = Date()
     private var lastRecordingState = false
+    private var loggedSegments = Set<UInt32>()
 
     func connect() {
         lastRecordingState = false
@@ -316,6 +317,21 @@ final class USBCamera: Camera {
             let size = Int(data.le32(offset))
             let segType = data.le32(offset + 4)
             if size < 8 || offset + size > data.count { break }
+            if !loggedSegments.contains(segType) {
+                loggedSegments.insert(segType)
+                let head = data.subdata(in: (data.startIndex + offset)..<(data.startIndex + offset + min(size, 40)))
+                let hex = head.map { String(format: "%02X", $0) }.joined()
+                DebugLog.shared.add(String(format: "LV segment 0x%X size %d: ", segType, size) + hex)
+            }
+            // Segment 0x8: the AF rectangle the camera is using (x, y = top left, sensor pixels).
+            if segType == 0x08, size >= 36 {
+                let x = CGFloat(data.le32(offset + 20)), y = CGFloat(data.le32(offset + 24))
+                let w = CGFloat(data.le32(offset + 28)), h = CGFloat(data.le32(offset + 32))
+                if w > 0, h > 0, x + w <= sensorSize.width, y + h <= sensorSize.height {
+                    delegate?.cameraAFBox(CGRect(x: x / sensorSize.width, y: y / sensorSize.height,
+                                                 width: w / sensorSize.width, height: h / sensorSize.height))
+                }
+            }
             if segType == 0x0E, size >= 16 {
                 let sw = CGFloat(data.le32(offset + 8))
                 let sh = CGFloat(data.le32(offset + 12))
@@ -473,8 +489,9 @@ final class USBCamera: Camera {
     }
 
     func autofocus(at point: CGPoint) {
-        let nx = max(0.0, min(1.0, point.x))
-        let ny = max(0.0, min(1.0, point.y))
+        let p = AFCalibration.apply(point)
+        let nx = max(0.0, min(1.0, p.x))
+        let ny = max(0.0, min(1.0, p.y))
         let cx = UInt32(round(nx * sensorSize.width))
         let cy = UInt32(round(ny * sensorSize.height))
         DebugLog.shared.add(String(format: "Touch AF -> norm(%.2f, %.2f) sensor(%u, %u / %dx%d) [0x915B mode=3]",
@@ -485,7 +502,8 @@ final class USBCamera: Camera {
                 DebugLog.shared.add("Touch AF mode=3 returned \(PTPCode.describe(code)), retrying mode=1")
                 self.send(Op.touchAF, [1, cx, cy], highPriority: true, retries: 1) { [weak self] _, code2 in
                     if code2 != PTPCode.ok && code2 != 0 {
-                        self?.delegate?.cameraStatus("Touch AF: \(PTPCode.describe(code2))")
+                        self?.delegate?.cameraStatus("Camera refused tap position: \(PTPCode.describe(code2)). Try 1-point AF")
+                        return
                     }
                     self?.send(Op.doAF, highPriority: true, retries: 2)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.85) { [weak self] in self?.send(Op.cancelAF, highPriority: true) }

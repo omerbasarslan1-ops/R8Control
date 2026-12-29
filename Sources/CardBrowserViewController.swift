@@ -173,68 +173,18 @@ final class CardBrowserViewController: UIViewController, UICollectionViewDataSou
         return CGSize(width: w, height: w * 0.78)
     }
 
-    func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
-        let item = filteredItems[indexPath.item]
-        let sheet = UIAlertController(title: item.name, message: formatSize(item.sizeBytes), preferredStyle: .actionSheet)
-        sheet.addAction(UIAlertAction(title: "Save to Photos", style: .default) { [weak self] _ in
-            self?.downloadAndSave(item, share: false)
+    func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
+        cell.alpha = 0
+        cell.transform = CGAffineTransform(scaleX: 0.85, y: 0.85)
+        UIView.animate(withDuration: 0.4, delay: 0.03 * Double(indexPath.item % 8), usingSpringWithDamping: 0.75,
+                       initialSpringVelocity: 0.4, options: [.allowUserInteraction], animations: {
+            cell.alpha = 1
+            cell.transform = .identity
         })
-        sheet.addAction(UIAlertAction(title: "Download & Share", style: .default) { [weak self] _ in
-            self?.downloadAndSave(item, share: true)
-        })
-        sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        if let pop = sheet.popoverPresentationController, let cell = collectionView.cellForItem(at: indexPath) {
-            pop.sourceView = cell
-            pop.sourceRect = cell.bounds
-        }
-        present(sheet, animated: true)
     }
 
-    private func downloadAndSave(_ item: CardMediaItem, share: Bool) {
-        progressBar.isHidden = false
-        progressBar.setProgress(0.1, animated: true)
-        titleLabel.text = "DOWNLOADING…"
-        camera.downloadCardMedia(item, progress: { [weak self] p in
-            self?.progressBar.setProgress(Float(p), animated: true)
-        }, done: { [weak self] url, error in
-            guard let self = self else { return }
-            self.progressBar.isHidden = true
-            self.titleLabel.text = "CARD BROWSER"
-            if let error = error {
-                self.showAlert("Download", error)
-                return
-            }
-            guard let fileURL = url else {
-                self.showAlert("Download", "No file returned from camera.")
-                return
-            }
-            if share {
-                let act = UIActivityViewController(activityItems: [fileURL], applicationActivities: nil)
-                if let pop = act.popoverPresentationController {
-                    pop.sourceView = self.view
-                    pop.sourceRect = CGRect(x: self.view.bounds.midX, y: self.view.bounds.midY, width: 1, height: 1)
-                }
-                self.present(act, animated: true)
-            } else {
-                PHPhotoLibrary.requestAuthorization { status in
-                    guard status == .authorized else {
-                        DispatchQueue.main.async { self.showAlert("Photos Access", "Allow Photos access in Settings to save media.") }
-                        return
-                    }
-                    PHPhotoLibrary.shared().performChanges({
-                        if item.isVideo {
-                            _ = PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: fileURL)
-                        } else {
-                            _ = PHAssetChangeRequest.creationRequestForAssetFromImage(atFileURL: fileURL)
-                        }
-                    }) { ok, err in
-                        DispatchQueue.main.async {
-                            self.showAlert(ok ? "Saved" : "Save Failed", ok ? "\(item.name) saved to Photos." : (err?.localizedDescription ?? "Could not save file."))
-                        }
-                    }
-                }
-            }
-        })
+    func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+        present(MediaViewerController(camera: camera, items: filteredItems, index: indexPath.item, thumbs: thumbnails), animated: true)
     }
 
     private func showAlert(_ title: String, _ message: String) {

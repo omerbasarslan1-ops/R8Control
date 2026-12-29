@@ -190,21 +190,24 @@ final class WiFiCamera: Camera {
         }
     }
 
+    /// Moves the AF frame using the live view's own coordinate size.
     func autofocus(at point: CGPoint) {
-        let px = Int(round(max(0, min(1, point.x)) * 1000))
-        let py = Int(round(max(0, min(1, point.y)) * 1000))
-        let body: [String: Any] = ["positionx": px, "positiony": py]
-        DebugLog.shared.add("CCAPI Touch AF -> afarea(\(px), \(py))")
-        // Always set afarea FIRST before triggering AF start.
-        call("PUT", "/shooting/settings/afarea", body) { [weak self] _, status in
+        let p = AFCalibration.apply(point)
+        call("GET", "/shooting/liveview/flipdetail?kind=info") { [weak self] data, _ in
             guard let self = self else { return }
-            if status != 200 {
-                DebugLog.shared.add("CCAPI afarea returned \(status)")
+            var width = 6000.0, height = 4000.0
+            if let d = data, let a = d.firstIndex(of: 0x7B), let b = d.lastIndex(of: 0x7D), a < b,
+               let json = (try? JSONSerialization.jsonObject(with: d.subdata(in: a..<(b + 1)))) as? [String: Any],
+               let live = json["liveviewdata"] as? [String: Any], let image = live["image"] as? [String: Any],
+               let w = image["positionwidth"] as? Double, let h = image["positionheight"] as? Double {
+                width = w
+                height = h
             }
-            self.call("POST", "/shooting/control/af", ["action": "start"]) { [weak self] _, _ in
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.85) { [weak self] in
-                    self?.call("POST", "/shooting/control/af", ["action": "stop"])
-                }
+            let body: [String: Any] = ["positionx": Int(Double(p.x) * width), "positiony": Int(Double(p.y) * height)]
+            self.call("PUT", "/shooting/liveview/afframeposition", body) { [weak self] _, status in
+                DebugLog.shared.add("CCAPI afframeposition \(body) -> \(status)")
+                if status == 200 { self?.autofocus() }
+                else { self?.delegate?.cameraStatus("Camera refused tap position (\(status))") }
             }
         }
     }

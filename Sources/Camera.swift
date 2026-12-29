@@ -43,10 +43,12 @@ protocol CameraDelegate: AnyObject {
     func cameraSetting(_ setting: Setting, _ state: SettingState)
     func cameraRecording(_ on: Bool)
     func cameraTelemetry(_ telemetry: CameraTelemetry)
+    func cameraAFBox(_ rect: CGRect)
 }
 
 extension CameraDelegate {
     func cameraTelemetry(_ telemetry: CameraTelemetry) {}
+    func cameraAFBox(_ rect: CGRect) {}
 }
 
 /// All methods and callbacks run on the main queue.
