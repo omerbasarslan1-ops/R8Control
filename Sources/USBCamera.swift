@@ -64,6 +64,7 @@ final class USBCamera: Camera {
     private let outputDeviceProp: UInt32 = 0xD1B0
     private let recordProp: UInt32 = 0xD1B8
     private let batteryProp: UInt32 = 0xD111
+    private let availableShotsProp: UInt32 = 0xD11B // PTP_DPC_CANON_EOS_AvailableShots
     private var telemetry = CameraTelemetry()
 
     private final class Request {
@@ -377,6 +378,8 @@ final class USBCamera: Camera {
                         }
                     } else if prop == captureTargetProp {
                         captureTargetCurrent = value
+                    } else if prop == availableShotsProp {
+                        DebugLog.shared.add("USB AvailableShots (0xD11B) = \(value)")
                     } else if prop == batteryProp {
                         let txt: String
                         switch value {
@@ -539,35 +542,15 @@ final class USBCamera: Camera {
 
     // MARK: Card Browser
     func setCameraZoom(level: Int) {
-        let evfZoom: UInt32 = level >= 10 ? 10 : (level >= 5 ? 5 : 1)
-        DebugLog.shared.add("USB EvfZoom (0xD11B) -> \(evfZoom)x")
-        var data = Data()
-        data.appendLE(12)
-        data.appendLE(0xD11B)
-        data.appendLE(evfZoom)
-        send(Op.setValue, [], out: data, highPriority: true, retries: 2) { [weak self] _, code in
-            if code != 0x2001 {
-                self?.delegate?.cameraStatus(String(format: "Camera zoom failed (0x%X)", code))
-            } else {
-                self?.delegate?.cameraStatus("Camera Zoom \(evfZoom)x")
-            }
-        }
+        // 0xD11B is AvailableShots (read-only) on Canon EOS; log clearly rather than sending invalid write
+        DebugLog.shared.add("Camera Zoom requested (\(level)x) — use live magnify/crop on iOS or camera Magnify button")
+        delegate?.cameraStatus("Monitor Zoom \(level)x (0xD11B is read-only AvailableShots on EOS R8)")
     }
 
     func setVideoSystem(_ system: VideoSystem) {
-        let raw: UInt32 = (system == .pal) ? 1 : 0
-        DebugLog.shared.add("USB VideoSystem (0xD1BC) -> \(system.rawValue)")
-        var data = Data()
-        data.appendLE(12)
-        data.appendLE(0xD1BC)
-        data.appendLE(raw)
-        send(Op.setValue, [], out: data, highPriority: true, retries: 2) { [weak self] _, code in
-            if code == 0x2001 {
-                self?.delegate?.cameraStatus("Video system: \(system.rawValue)")
-            } else {
-                self?.delegate?.cameraStatus("Set \(system.rawValue) in camera menu (0x\(String(code, radix: 16)))")
-            }
-        }
+        // 0xD1BC is LvViewTypeSelect, not NTSC/PAL Video System; guide user directly to R8 menu
+        DebugLog.shared.add("Video System \(system.rawValue) requested — must be toggled in EOS R8 menu (Setup > Video system)")
+        delegate?.cameraStatus("Change \(system.rawValue) in R8 menu (Setup → Video system)")
     }
 
     func listCardMedia(_ done: @escaping ([CardMediaItem], String?) -> Void) {

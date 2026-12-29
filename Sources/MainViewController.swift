@@ -41,6 +41,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     private let hudLeftRail = ButtonStrip()
     private let hudRightRail = ButtonStrip()
     private let lutSplitLine = UIView()
+    private let hapticDial = HapticDialOverlay(frame: .zero)
     private var lutSplitEnabled = false
     private var videoSystem: VideoSystem = .ntsc
     private var hudRecBtn: ActionButton!
@@ -162,6 +163,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
             view.addSubview($0)
         }
         buildHUDRails()
+        view.addSubview(hapticDial)
 
         tools.vertical = true
         actions.vertical = true
@@ -851,16 +853,19 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         tools.itemSize = CGSize(width: isPad ? 90 : 70, height: isPad ? 48 : 42)
         actions.itemSize = CGSize(width: isPad ? 90 : 70, height: isPad ? 52 : 46)
 
-        let railW: CGFloat = isPad ? 86 : 66
+        let railW: CGFloat = isPad ? 84 : 68
+        let railTop: CGFloat = max(8, view.safeAreaInsets.top + 4)
+        let railBottom: CGFloat = max(8, view.safeAreaInsets.bottom + 4)
+        let railH = max(80, view.bounds.height - railTop - railBottom)
         hudLeftRail.itemSize = CGSize(width: railW - 8, height: isPad ? 52 : 44)
         hudRightRail.itemSize = CGSize(width: railW - 8, height: isPad ? 52 : 44)
-        hudLeftRail.frame = CGRect(x: area.minX + 4, y: view.bounds.minY + 6, width: railW, height: max(80, view.bounds.height - 12))
-        hudRightRail.frame = CGRect(x: area.maxX - railW - 4, y: view.bounds.minY + 6, width: railW, height: max(80, view.bounds.height - 12))
+        hudLeftRail.frame = CGRect(x: 6, y: railTop, width: railW, height: railH)
+        hudRightRail.frame = CGRect(x: view.bounds.width - railW - 6, y: railTop, width: railW, height: railH)
 
         let video: CGRect
         if hudMode == .sidePanels {
-            let insetX = railW + 8
-            video = CGRect(x: area.minX + insetX, y: 0, width: max(80, area.width - insetX * 2), height: view.bounds.height)
+            let insetX = railW + 10
+            video = CGRect(x: insetX, y: 0, width: max(80, view.bounds.width - insetX * 2), height: view.bounds.height)
         } else if landscape {
             tools.frame = CGRect(x: area.minX + 4, y: area.minY + topBarH + 4, width: side, height: area.height - topBarH - 8)
             actions.frame = CGRect(x: area.maxX - side - 4, y: area.minY + topBarH + 4, width: side, height: area.height - topBarH - 8)
@@ -903,6 +908,8 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         audioVU.frame = CGRect(x: video.minX + 8, y: max(video.minY + 8, video.maxY - vuH - 8), width: vuW, height: vuH)
         layoutPicture()
         layoutCleanFeedBars(area: area)
+        hapticDial.frame = view.bounds
+        view.bringSubviewToFront(hapticDial)
     }
 
     private func layoutPicture() {
@@ -1300,12 +1307,18 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         hudIrisBtn = ActionButton("IRIS\n--") { [weak self] in self?.openSettingAndPrompt(.aperture) }
         hudIsoBtn = ActionButton("ISO\n--") { [weak self] in self?.openSettingAndPrompt(.iso) }
         hudLutBtn = ActionButton("LUT\nOFF") { [weak self] in self?.presentLUTMenu() }
-        hudCamZoomBtn = ActionButton("C-ZM\n1x") { [weak self] in
+        hudCamZoomBtn = ActionButton("ZOOM\n1x") { [weak self] in
             guard let self = self else { return }
-            self.camZoomIndex = (self.camZoomIndex + 1) % self.camZoomLevels.count
-            let lvl = self.camZoomLevels[self.camZoomIndex]
-            self.camera?.setCameraZoom(level: lvl)
-            self.hudCamZoomBtn.setTitle("C-ZM\n\(lvl)x", for: .normal)
+            let levels: [CGFloat] = [1.0, 2.0, 4.0]
+            self.camZoomIndex = (self.camZoomIndex + 1) % levels.count
+            let z = levels[self.camZoomIndex]
+            self.zoom = z
+            self.pan = .zero
+            UIView.animate(withDuration: 0.24, delay: 0, usingSpringWithDamping: 0.82, initialSpringVelocity: 0.5, options: [.allowUserInteraction], animations: {
+                self.layoutPicture()
+            }, completion: nil)
+            self.hudCamZoomBtn.setTitle("ZOOM\n\(Int(z))x", for: .normal)
+            self.haptic.impactOccurred()
         }
         hudRightRail.buttons = [hudShutterBtn, hudIrisBtn, hudIsoBtn, hudLutBtn, hudCamZoomBtn]
     }
@@ -1327,21 +1340,16 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
 
     private func openSettingAndPrompt(_ s: Setting) {
         let options = states[s]?.options ?? []
-        guard !options.isEmpty else { return }
-        let sheet = UIAlertController(title: s.title, message: "Current: \(states[s]?.current ?? "--")", preferredStyle: .actionSheet)
-        for opt in options {
-            let prefix = (opt == states[s]?.current) ? "✓ " : ""
-            sheet.addAction(UIAlertAction(title: "\(prefix)\(opt)", style: .default) { [weak self] _ in
-                self?.camera?.set(s, to: opt)
-                self?.refreshHUDRailLabels()
-            })
+        guard !options.isEmpty else {
+            status.text = "\(s.title) locked or not reported by camera over USB"
+            haptic.impactOccurred()
+            return
         }
-        sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        if let pop = sheet.popoverPresentationController {
-            pop.sourceView = view
-            pop.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
+        let current = states[s]?.current ?? options[0]
+        hapticDial.present(title: s.title, current: current, options: options) { [weak self] picked in
+            self?.camera?.set(s, to: picked)
+            self?.refreshHUDRailLabels()
         }
-        present(sheet, animated: true)
     }
 
     private func makeSplitImage(raw: CGImage, graded: CGImage) -> UIImage? {
