@@ -293,7 +293,8 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
                 UIView.animate(withDuration: 0.22, animations: { self.layoutPicture() })
                 return self.flipped
             },
-            toggle("MONO") { [weak self] in self?.assists.mono.toggle(); return self?.assists.mono ?? false }
+            toggle("MONO") { [weak self] in self?.assists.mono.toggle(); return self?.assists.mono ?? false },
+            ActionButton("⚙ SETTINGS") { [weak self] in self?.presentSettings() }
         ]
         assignDefaultIDs(defaultToolButtons, prefix: "tool")
         tools.buttons = applySavedOrder(defaultToolButtons, key: "r8.order.tools")
@@ -821,6 +822,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     // MARK: Layout (Adaptive for iPhone, iPad, Portrait & Landscape)
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
+        coordinator.animate(alongsideTransition: nil) { [weak self] _ in self?.view.setNeedsLayout() }
         coordinator.animate(alongsideTransition: { _ in
             self.view.setNeedsLayout()
             self.view.layoutIfNeeded()
@@ -859,12 +861,16 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         let railH = max(80, view.bounds.height - railTop - railBottom)
         hudLeftRail.itemSize = CGSize(width: railW - 8, height: isPad ? 52 : 44)
         hudRightRail.itemSize = CGSize(width: railW - 8, height: isPad ? 52 : 44)
-        hudLeftRail.frame = CGRect(x: 6, y: railTop, width: railW, height: railH)
-        hudRightRail.frame = CGRect(x: view.bounds.width - railW - 6, y: railTop, width: railW, height: railH)
+        // Keep the rail on the notch side clear of the notch; the other stays at the edge.
+        let orientation = UIApplication.shared.statusBarOrientation
+        let leftX = orientation == .landscapeRight ? max(6, view.safeAreaInsets.left) : 6
+        let rightGap = orientation == .landscapeLeft ? max(6, view.safeAreaInsets.right) : 6
+        hudLeftRail.frame = CGRect(x: leftX, y: railTop, width: railW, height: railH)
+        hudRightRail.frame = CGRect(x: view.bounds.width - railW - rightGap, y: railTop, width: railW, height: railH)
 
         let video: CGRect
         if hudMode == .sidePanels {
-            let insetX = railW + 10
+            let insetX = railW + max(leftX, rightGap) + 4
             video = CGRect(x: insetX, y: 0, width: max(80, view.bounds.width - insetX * 2), height: view.bounds.height)
         } else if landscape {
             tools.frame = CGRect(x: area.minX + 4, y: area.minY + topBarH + 4, width: side, height: area.height - topBarH - 8)
@@ -1301,7 +1307,8 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
             self.refreshHUDRailLabels()
         }
         hudISBtn = ActionButton("AF OP\n--") { [weak self] in self?.openSettingAndPrompt(.afOperation) }
-        hudLeftRail.buttons = [hudRecBtn, hudFpsBtn, hudSysBtn, hudISBtn]
+        let hudSettingsBtn = ActionButton("⚙\nSET") { [weak self] in self?.presentSettings() }
+        hudLeftRail.buttons = [hudRecBtn, hudFpsBtn, hudSysBtn, hudISBtn, hudSettingsBtn]
 
         hudShutterBtn = ActionButton("SS\n--") { [weak self] in self?.openSettingAndPrompt(.shutter) }
         hudIrisBtn = ActionButton("IRIS\n--") { [weak self] in self?.openSettingAndPrompt(.aperture) }
@@ -1374,5 +1381,73 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         interval?.invalidate()
         focusPullTimer?.invalidate()
         ExternalMonitor.shared.stop()
+    }
+}
+
+// MARK: Settings
+extension MainViewController {
+    func presentSettings() {
+        if editingLayout { return }
+        let vc = SettingsViewController { [weak self] in self?.settingsSections() ?? [] }
+        let nav = UINavigationController(rootViewController: vc)
+        nav.modalPresentationStyle = .formSheet
+        present(nav, animated: true)
+    }
+
+    private func settingsSections() -> [SettingsSection] {
+        func camRow(_ s: Setting, _ name: String, _ hint: String) -> SettingsRow {
+            let state = states[s]
+            let options = state?.options ?? []
+            return SettingsRow(title: name, hint: hint, value: state?.current ?? "Not reported",
+                               locked: options.isEmpty ? "Camera is not connected or has locked this" : nil) { [weak self] host, cell in
+                let sheet = UIAlertController(title: name, message: nil, preferredStyle: .actionSheet)
+                options.forEach { option in
+                    sheet.addAction(UIAlertAction(title: option, style: .default) { _ in self?.camera?.set(s, to: option) })
+                }
+                sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+                sheet.popoverPresentationController?.sourceView = cell
+                sheet.popoverPresentationController?.sourceRect = cell.bounds
+                host.present(sheet, animated: true)
+            }
+        }
+        // Reuses the HUD button so its highlight stays in step with the setting.
+        func toolRow(_ id: String, _ name: String, _ hint: String, _ value: String) -> SettingsRow {
+            return SettingsRow(title: name, hint: hint, value: value, locked: nil) { [weak self] _, _ in
+                self?.tools.buttons.first(where: { $0.currentTitle?.hasPrefix(id) == true })?.onTap?()
+            }
+        }
+        func open(_ name: String, _ hint: String, _ action: @escaping (MainViewController) -> Void) -> SettingsRow {
+            return SettingsRow(title: name, hint: hint, value: "›", locked: nil) { [weak self] host, _ in
+                host.dismiss(animated: true) { if let s = self { action(s) } }
+            }
+        }
+        let onOff: (Bool) -> String = { $0 ? "On" : "Off" }
+        return [
+            SettingsSection(title: "Exposure & Image", rows: [
+                camRow(.shutter, "Shutter Speed", "Exposure time. May be locked by HF Anti-Flicker"),
+                camRow(.aperture, "Aperture", "Iris opening"),
+                camRow(.iso, "ISO", "Sensor sensitivity"),
+                camRow(.wb, "White Balance", "Colour of the light"),
+                camRow(.meteringMode, "Metering", "How exposure is measured"),
+                camRow(.driveMode, "Drive", "Single, continuous or timer"),
+                camRow(.pictureStyle, "Picture Style", "In-camera look")]),
+            SettingsSection(title: "Focus & Zoom", rows: [
+                camRow(.afOperation, "AF Operation", "One-Shot or Servo"),
+                toolRow("PEAKING", "Focus Peaking", "Highlights sharp edges", onOff(assists.peaking))]),
+            SettingsSection(title: "Video & Monitor", rows: [
+                camRow(.framerate, "Movie Size", "Resolution and frame rate"),
+                open("LUT", "Preview look on this device") { $0.presentLUTMenu() },
+                toolRow("FALSE", "False Color", "Exposure shown as colours", onOff(assists.falseColor)),
+                SettingsRow(title: "Video System", hint: "NTSC or PAL", value: "Camera", locked: "Change on camera: Setup → Video system", action: nil)]),
+            SettingsSection(title: "Connection", rows: [
+                open("Connect Camera", "USB, Wi-Fi, Bluetooth or demo") { $0.chooseConnection() }]),
+            SettingsSection(title: "Card & Info", rows: [
+                open("Card Browser", "Photos and videos on the SD card") { $0.presentCardBrowser() },
+                open("Live Debug Log", "Diagnostics") { s in
+                    let vc = DebugLogViewController()
+                    vc.modalPresentationStyle = .fullScreen
+                    s.present(vc, animated: true)
+                }])
+        ]
     }
 }
