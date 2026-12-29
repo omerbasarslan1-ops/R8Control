@@ -73,7 +73,10 @@ final class USBCamera: Camera {
         let out: Data?
         let highPriority: Bool
         var retriesLeft: Int
+        var attempts = 0
         let done: (Data, UInt16) -> Void
+        /// Set only for coalescable property writes: the property ID and this write's sequence number.
+        var writeKey: (prop: UInt32, gen: Int)?
 
         init(code: UInt16, params: [UInt32], out: Data?, highPriority: Bool, retriesLeft: Int, done: @escaping (Data, UInt16) -> Void) {
             self.code = code
@@ -87,6 +90,11 @@ final class USBCamera: Camera {
 
     private let usb = USBTransport()
     private var queue: [Request] = []
+    /// Newest unfinished write per property ID, used to drop stale values.
+    private var latestWrite: [UInt32: Int] = [:]
+    private var writeGen = 0
+    /// Local result code (never sent by the camera) for a write replaced by a newer value.
+    private static let superseded: UInt16 = 0xFFFF
     private var busy = false
     private var running = false
     private var liveViewPaused = false
@@ -132,6 +140,7 @@ final class USBCamera: Camera {
         watchdogWork?.cancel()
         watchdogWork = nil
         queue.removeAll()
+        latestWrite.removeAll()
         lastRecordingState = false
         delegate?.cameraRecording(false)
         setProp(outputDeviceProp, 0)
@@ -148,6 +157,7 @@ final class USBCamera: Camera {
         watchdogWork?.cancel()
         watchdogWork = nil
         queue.removeAll()
+        latestWrite.removeAll()
         lastRecordingState = false
     }
 
@@ -241,11 +251,18 @@ final class USBCamera: Camera {
                 self.busyStreak += 1
                 DebugLog.shared.add(String(format: "USB BUSY 0x2019 op=0x%04X retriesLeft=%d", r.code, r.retriesLeft))
                 if r.retriesLeft > 0 {
-                    let attempt = r.retriesLeft
                     r.retriesLeft -= 1
-                    let delay = min(0.55, 0.08 * pow(1.8, Double(max(0, 3 - attempt))))
+                    // Exponential backoff: 0.08, 0.16, 0.32, then capped at 0.6 s.
+                    let delay = min(0.6, 0.08 * pow(2.0, Double(r.attempts)))
+                    r.attempts += 1
                     DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                         guard let self = self, self.running else { return }
+                        // A newer value was requested while we waited: never resend the old one.
+                        if let key = r.writeKey, self.latestWrite[key.prop] != key.gen {
+                            r.done(Data(), USBCamera.superseded)
+                            self.pump()
+                            return
+                        }
                         if r.highPriority {
                             self.queue.insert(r, at: 0)
                         } else {
@@ -271,14 +288,43 @@ final class USBCamera: Camera {
         return d.count >= 12 && d.count <= 32 && d.le16(4) == 3 && Int(d.le32(0)) == d.count
     }
 
-    private func setProp(_ prop: UInt32, _ value: UInt32, done: @escaping (Bool, UInt16) -> Void = { _, _ in }) {
+    private func propData(_ prop: UInt32, _ value: UInt32) -> Data {
         var d = Data()
         d.appendLE(12)
         d.appendLE(prop)
         d.appendLE(value)
-        send(Op.setValue, [], out: d, highPriority: true, retries: 4) { _, code in
+        return d
+    }
+
+    private func setProp(_ prop: UInt32, _ value: UInt32, done: @escaping (Bool, UInt16) -> Void = { _, _ in }) {
+        send(Op.setValue, [], out: propData(prop, value), highPriority: true, retries: 4) { _, code in
             done(code == PTPCode.ok, code)
         }
+    }
+
+    /// Like setProp, but only the newest value per property waits in the queue. Use for dial and
+    /// menu settings, not for record or output-device commands, where every step matters.
+    private func setLatestProp(_ prop: UInt32, _ value: UInt32, done: @escaping (Bool, UInt16) -> Void) {
+        writeGen += 1
+        let gen = writeGen
+        latestWrite[prop] = gen
+        let finish: (Data, UInt16) -> Void = { [weak self] _, code in
+            if self?.latestWrite[prop] == gen { self?.latestWrite[prop] = nil }
+            done(code == PTPCode.ok, code)
+        }
+        let req = Request(code: Op.setValue, params: [], out: propData(prop, value),
+                          highPriority: true, retriesLeft: 4, done: finish)
+        req.writeKey = (prop, gen)
+        if let i = queue.firstIndex(where: { $0.writeKey?.prop == prop }) {
+            let old = queue[i]
+            queue[i] = req
+            old.done(Data(), USBCamera.superseded)
+        } else if let i = queue.firstIndex(where: { !$0.highPriority }) {
+            queue.insert(req, at: i)
+        } else {
+            queue.append(req)
+        }
+        pump()
     }
 
     // MARK: Live view and events
@@ -430,9 +476,14 @@ final class USBCamera: Camera {
         if setting == .kelvin, values.isEmpty { values = stride(from: 2500, through: 10000, by: 100).map { UInt32($0) } }
         guard let prop = props[setting],
               let raw = values.first(where: { CanonValues.name(setting, $0) == option }) else { return }
+        // Skip the write if the camera already reports this value and nothing is pending.
+        if current[setting] == raw, latestWrite[prop] == nil {
+            publish(setting)
+            return
+        }
         criticalInFlight = true
-        setProp(prop, raw) { [weak self] ok, code in
-            guard let self = self else { return }
+        setLatestProp(prop, raw) { [weak self] ok, code in
+            guard let self = self, code != USBCamera.superseded else { return }
             self.criticalInFlight = false
             if ok {
                 self.current[setting] = raw
@@ -443,6 +494,8 @@ final class USBCamera: Camera {
                 } else {
                     self.delegate?.cameraStatus("Refused \(setting.title): \(PTPCode.describe(code))")
                 }
+                // Put the control back to the value the camera actually holds.
+                self.publish(setting)
             }
         }
     }
