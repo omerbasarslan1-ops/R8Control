@@ -668,22 +668,37 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     }
 
     private func chooseConnection() {
-        let sheet = UIAlertController(title: "Connect", message: nil, preferredStyle: .alert)
-        sheet.addAction(UIAlertAction(title: "USB cable", style: .default) { [weak self] _ in
-            if #available(iOS 15.2, *) { self?.use(USBCamera()) }
-            else { self?.status.text = "USB needs iOS 15.2 or later. Use Wi-Fi." }
-        })
-        sheet.addAction(UIAlertAction(title: "Wi-Fi", style: .default) { [weak self] _ in self?.askAddress() })
-        sheet.addAction(UIAlertAction(title: "Wi-Fi PTP/IP (no CCAPI)", style: .default) { [weak self] _ in self?.askPTPIPAddress() })
-        sheet.addAction(UIAlertAction(title: "Bluetooth remote", style: .default) { [weak self] _ in self?.use(BluetoothCamera()) })
-        sheet.addAction(UIAlertAction(title: "Demo", style: .default) { [weak self] _ in self?.use(DemoCamera()) })
-        sheet.addAction(UIAlertAction(title: "Live Debug Log", style: .default) { [weak self] _ in
-            let vc = DebugLogViewController()
-            vc.modalPresentationStyle = .fullScreen
-            self?.present(vc, animated: true)
-        })
-        sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        present(sheet, animated: true)
+        let vc = SettingsViewController(title: "Connect", searchable: false) { [weak self] in self?.connectionSections() ?? [] }
+        let nav = UINavigationController(rootViewController: vc)
+        nav.modalPresentationStyle = .formSheet
+        present(nav, animated: true)
+    }
+
+    private func connectionSections() -> [SettingsSection] {
+        func row(_ name: String, _ hint: String, _ action: @escaping (MainViewController) -> Void) -> SettingsRow {
+            return SettingsRow(title: name, hint: hint, value: "›", locked: nil) { [weak self] host, _ in
+                host.dismiss(animated: true) { if let s = self { action(s) } }
+            }
+        }
+        return [
+            SettingsSection(title: "Cable", rows: [
+                row("USB (PTP)", "Plug in the camera and switch it on. Full control and card access") { s in
+                    if #available(iOS 15.2, *) { s.use(USBCamera()) }
+                    else { s.status.text = "USB needs iOS 15.2 or later. Use Wi-Fi." }
+                }]),
+            SettingsSection(title: "Wi-Fi", rows: [
+                row("Same network", "Camera and phone on one router, then enter the camera's IP") { $0.askPTPIPAddress() },
+                row("Camera access point", "Join the camera's Wi-Fi in iOS Settings first, then enter its IP") { $0.askPTPIPAddress() },
+                row("CCAPI", "Only for cameras with CCAPI switched on") { $0.askAddress() }]),
+            SettingsSection(title: "Other", rows: [
+                row("Bluetooth remote", "Start remote pairing on the camera. No picture") { $0.use(BluetoothCamera()) },
+                row("Demo", "Try the app without a camera") { $0.use(DemoCamera()) },
+                row("Live Debug Log", "Connection steps and errors") { s in
+                    let vc = DebugLogViewController()
+                    vc.modalPresentationStyle = .fullScreen
+                    s.present(vc, animated: true)
+                }])
+        ]
     }
 
     private func askPTPIPAddress() {
@@ -1467,6 +1482,10 @@ extension MainViewController {
             SettingsSection(title: "Connection", rows: [
                 open("Connect Camera", "USB, Wi-Fi, Bluetooth or demo") { $0.chooseConnection() }]),
             SettingsSection(title: "Card & Info", rows: [
+                SettingsRow(title: "Show Hints", hint: "Short explanation under each setting",
+                            value: SettingsViewController.showHints ? "On" : "Off", locked: nil) { _, _ in
+                    UserDefaults.standard.set(!SettingsViewController.showHints, forKey: "r8.hints")
+                },
                 open("Card Browser", "Photos and videos on the SD card") { $0.presentCardBrowser() },
                 open("Live Debug Log", "Diagnostics") { s in
                     let vc = DebugLogViewController()

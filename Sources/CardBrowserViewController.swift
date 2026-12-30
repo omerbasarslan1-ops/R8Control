@@ -224,8 +224,10 @@ private final class MediaCell: UICollectionViewCell {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        backgroundColor = UIColor(white: 0.14, alpha: 1)
-        layer.cornerRadius = 10
+        backgroundColor = UIColor(white: 0.11, alpha: 1)
+        layer.cornerRadius = 12
+        layer.borderWidth = 1
+        layer.borderColor = UIColor(white: 1, alpha: 0.12).cgColor
         clipsToBounds = true
         if #available(iOS 13.0, *) { layer.cornerCurve = .continuous }
 
@@ -261,10 +263,11 @@ private final class MediaCell: UICollectionViewCell {
     func configure(with item: CardMediaItem, thumbnail: UIImage?) {
         thumb.image = thumbnail
         nameLabel.text = item.name
-        badge.text = item.isVideo ? "VIDEO" : "PHOTO"
+        badge.text = item.isVideo ? "▶ VIDEO" : "PHOTO"
         badge.backgroundColor = item.isVideo
-            ? UIColor(red: 0.85, green: 0.18, blue: 0.20, alpha: 0.9)
-            : UIColor(red: 0.16, green: 0.52, blue: 0.90, alpha: 0.9)
+            ? UIColor(red: 1.0, green: 0.62, blue: 0.16, alpha: 0.95)
+            : UIColor(white: 0, alpha: 0.7)
+        badge.textColor = item.isVideo ? .black : .white
     }
 
     func setThumbnail(_ img: UIImage) {

@@ -19,16 +19,21 @@ final class SettingsViewController: UITableViewController, UISearchBarDelegate {
     private var query = ""
     private let amber = UIColor(red: 1.0, green: 0.62, blue: 0.16, alpha: 1)
 
-    init(source: @escaping () -> [SettingsSection]) {
+    private let searchable: Bool
+
+    static var showHints: Bool { return UserDefaults.standard.object(forKey: "r8.hints") as? Bool ?? true }
+
+    init(title: String = "Settings", searchable: Bool = true, source: @escaping () -> [SettingsSection]) {
         self.source = source
-        super.init(style: .grouped)
+        self.searchable = searchable
+        if #available(iOS 13.0, *) { super.init(style: .insetGrouped) } else { super.init(style: .grouped) }
+        self.title = title
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "Settings"
         navigationController?.navigationBar.barStyle = .black
         navigationController?.navigationBar.tintColor = amber
         navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(close))
@@ -38,7 +43,7 @@ final class SettingsViewController: UITableViewController, UISearchBarDelegate {
         search.barStyle = .black
         search.placeholder = "Search settings"
         search.delegate = self
-        tableView.tableHeaderView = search
+        if searchable { tableView.tableHeaderView = search }
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -81,18 +86,32 @@ final class SettingsViewController: UITableViewController, UISearchBarDelegate {
         cell.backgroundColor = UIColor(white: 0.11, alpha: 1)
         let text = NSMutableAttributedString(string: row.title, attributes: [
             .font: UIFont.systemFont(ofSize: 16, weight: .semibold), .foregroundColor: UIColor.white])
-        text.append(NSAttributedString(string: "\n" + (row.locked ?? row.hint), attributes: [
-            .font: UIFont.systemFont(ofSize: 12), .foregroundColor: UIColor(white: 0.6, alpha: 1)]))
+        if let note = row.locked ?? (SettingsViewController.showHints ? row.hint : nil) {
+            text.append(NSAttributedString(string: "\n" + note, attributes: [
+                .font: UIFont.systemFont(ofSize: 12), .foregroundColor: UIColor(white: 0.6, alpha: 1)]))
+        }
         cell.textLabel?.attributedText = text
         cell.textLabel?.numberOfLines = 0
-        cell.detailTextLabel?.text = row.locked == nil ? row.value : "🔒 " + row.value
-        cell.detailTextLabel?.textColor = row.locked == nil ? amber : .gray
-        cell.detailTextLabel?.font = UIFont.monospacedDigitSystemFont(ofSize: 15, weight: .medium)
+        // Current value as an amber pill; grey with a lock when it cannot be changed here.
+        let pill = UILabel()
+        pill.text = row.locked == nil ? row.value : "🔒 " + row.value
+        pill.font = UIFont.monospacedDigitSystemFont(ofSize: 14, weight: .semibold)
+        pill.textAlignment = .center
+        pill.textColor = row.locked == nil ? amber : .gray
+        pill.backgroundColor = (row.locked == nil ? amber : UIColor.gray).withAlphaComponent(0.14)
+        pill.frame = CGRect(x: 0, y: 0, width: min(150, max(34, pill.intrinsicContentSize.width + 20)), height: 28)
+        pill.layer.cornerRadius = 14
+        pill.clipsToBounds = true
+        cell.accessoryView = pill
         cell.selectionStyle = row.locked == nil ? .default : .none
         return cell
     }
 
-    override func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat { return 56 }
+    override func tableView(_ tableView: UITableView, willDisplayHeaderView view: UIView, forSection section: Int) {
+        (view as? UITableViewHeaderFooterView)?.textLabel?.textColor = amber
+    }
+
+    override func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat { return 62 }
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
