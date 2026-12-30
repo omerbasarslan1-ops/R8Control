@@ -585,6 +585,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
             pickerVC = UIDocumentPickerViewController(documentTypes: [String(kUTTypeData), String(kUTTypeText)], in: .import)
         }
         pickerVC.delegate = self
+        if let wifiCam = pickerVC as? WiFiCamera { wifiCam.onPTPIPDetected = { [weak self] host in self?.switchToPTPIP(host: host) } }
         present(pickerVC, animated: true)
     }
 
@@ -806,7 +807,8 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     func cameraFrame(_ jpeg: Data) {
         let now = CACurrentMediaTime()
         if isRenderingFrame { return }
-        if now - lastFrameTimestamp < 0.055 { return }
+        let minInterval: CFTimeInterval = isLegacyLowMemoryDevice ? 0.11 : 0.055
+        if now - lastFrameTimestamp < minInterval { return }
         isRenderingFrame = true
         lastFrameTimestamp = now
         defer { isRenderingFrame = false }
@@ -1461,6 +1463,36 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         let lutShort = assists.lutName.count > 6 ? String(assists.lutName.prefix(6)) : assists.lutName
         hudLutBtn.setTitle("LUT\n\(lutShort)", for: .normal)
         hudLutBtn.isOn = assists.hasLUT
+    }
+
+
+    private var isLegacyLowMemoryDevice: Bool {
+        let info = ProcessInfo.processInfo
+        if info.physicalMemory <= 2_200_000_000 { return true }
+        return UIDevice.current.userInterfaceIdiom == .pad && UIScreen.main.scale <= 2.0 && info.processorCount <= 2
+    }
+
+    func switchToPTPIP(host: String) {
+        guard !ptpipFallbackAttempted else { return }
+        ptpipFallbackAttempted = true
+        DebugLog.shared.add("Auto-switching from CCAPI to PTP/IP on \(host):15740")
+        camera?.disconnect()
+        if #available(iOS 15.2, *) {
+            let transport = PTPIPTransport(host: host)
+            let usbCam = USBCamera(transport: transport)
+            usbCam.delegate = self
+            camera = usbCam
+            usbCam.connect()
+        } else {
+            let ptpip = PTPIPTransport(host: host)
+            ptpip.onReady = { [weak self] name in
+                self?.status.text = "PTP/IP ready: \(name)"
+            }
+            ptpip.onError = { [weak self] err in
+                self?.status.text = "PTP/IP: \(err.localizedDescription)"
+            }
+            ptpip.start()
+        }
     }
 
     private func isUSBOrPTPIPConnection() -> Bool {

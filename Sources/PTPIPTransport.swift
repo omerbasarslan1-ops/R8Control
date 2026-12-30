@@ -5,7 +5,7 @@ import Network
 /// drives the camera over Wi-Fi with the same command queue. Card browsing stays USB-only.
 @available(iOS 15.2, *)
 final class PTPIPTransport: USBTransport {
-    private let host: String
+    let host: String
     private var command: NWConnection?
     private var event: NWConnection?
     private var pending: (tx: UInt32, done: (Data, Data, Error?) -> Void)?

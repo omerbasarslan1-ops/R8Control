@@ -8,6 +8,7 @@ final class WiFiCamera: Camera {
     var onCardMediaUpdated: (() -> Void)?
     var onPTPIPDetected: ((String) -> Void)?
     private let host: String
+    var hostAddress: String { host }
     private let base: String
     private let session: URLSession
     private var running = false
