@@ -45,6 +45,8 @@ final class SettingsViewController: UITableViewController, UISearchBarDelegate {
         navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(close))
         tableView.backgroundColor = UIColor(white: 0.05, alpha: 1)
         tableView.separatorColor = UIColor(white: 1, alpha: 0.12)
+        tableView.rowHeight = UITableView.automaticDimension
+        tableView.estimatedRowHeight = 64
         let search = UISearchBar(frame: CGRect(x: 0, y: 0, width: 0, height: 52))
         search.barStyle = .black
         search.placeholder = "Search settings"
@@ -130,7 +132,7 @@ final class SettingsViewController: UITableViewController, UISearchBarDelegate {
         pill.textAlignment = .center
         pill.textColor = row.locked == nil ? amber : .gray
         pill.backgroundColor = (row.locked == nil ? amber : UIColor.gray).withAlphaComponent(0.14)
-        pill.frame = CGRect(x: 0, y: 0, width: min(150, max(34, pill.intrinsicContentSize.width + 20)), height: 28)
+        pill.frame = CGRect(x: 0, y: 0, width: min(168, max(36, ceil(pill.intrinsicContentSize.width) + 20)), height: 28)
         pill.layer.cornerRadius = 14
         pill.clipsToBounds = true
         cell.accessoryView = pill
@@ -147,12 +149,13 @@ final class SettingsViewController: UITableViewController, UISearchBarDelegate {
         (view as? UITableViewHeaderFooterView)?.textLabel?.textColor = amber
     }
 
-    override func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat { return 62 }
+    override func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat { return UITableView.automaticDimension }
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
         let row = sections[indexPath.section].rows[indexPath.row]
         guard row.locked == nil, let cell = tableView.cellForRow(at: indexPath) else { return }
+        UISelectionFeedbackGenerator().selectionChanged()
         row.action?(self, cell)
         // The camera confirms a change a moment later.
         for delay in [0.1, 1.0] {

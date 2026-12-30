@@ -1449,6 +1449,16 @@ extension MainViewController {
         present(nav, animated: true)
     }
 
+    private func combinedBatteryText() -> String {
+        let cam: String
+        if let pct = latestTelemetry?.batteryPercent { cam = "CAM \(pct)%" }
+        else if let txt = latestTelemetry?.batteryLevelText, !txt.isEmpty { cam = "CAM \(txt)" }
+        else { cam = "CAM --" }
+        let lvl = UIDevice.current.batteryLevel
+        let phn = lvl >= 0 ? "iPhone \(Int(lvl * 100))%" : "iPhone --"
+        return "\(cam) · \(phn)"
+    }
+
     private func settingsSections() -> [SettingsSection] {
         func camRow(_ s: Setting, _ name: String, _ hint: String) -> SettingsRow {
             let state = states[s]
@@ -1493,9 +1503,16 @@ extension MainViewController {
                 camRow(.framerate, "Movie Size", "Resolution and frame rate"),
                 open("LUT", "Preview look on this device") { $0.presentLUTMenu() },
                 toolRow("FALSE", "False Color", "Exposure shown as colours", onOff(assists.falseColor)),
+                SettingsRow(title: "Audio Meter (iPhone Mic)", hint: "Uses the iPhone microphone, not camera audio",
+                            value: audioVUEnabled ? "On" : "Off", locked: nil) { [weak self] _, _ in
+                    _ = self?.toggleAudioVU()
+                },
+                open("Presets", "Save and apply favourite HUD/camera setups") { $0.presentPresets() },
                 SettingsRow(title: "Video System", hint: "NTSC or PAL", value: "Camera", locked: "Change on camera: Setup → Video system", action: nil)]),
             SettingsSection(title: "Connection", rows: [
-                open("Connect Camera", "USB, Wi-Fi, Bluetooth or demo") { $0.chooseConnection() }]),
+                open("Connect Camera", "USB, Wi-Fi (Same network / AP), Bluetooth or demo") { $0.chooseConnection() },
+                SettingsRow(title: "Battery Status", hint: "Camera battery and iPhone battery side by side",
+                            value: self.combinedBatteryText(), locked: "Read only, live status", action: nil)]),
             SettingsSection(title: "Card & Info", rows: [
                 SettingsRow(title: "Show Hints", hint: "Short explanation under each setting",
                             value: SettingsViewController.showHints ? "On" : "Off", locked: nil) { _, _ in
@@ -1505,8 +1522,9 @@ extension MainViewController {
                             value: latestTelemetry?.lens ?? "--", locked: "Read only, reported by the camera", action: nil),
                 SettingsRow(title: "Remaining Shots", hint: "Space left on the card",
                             value: latestTelemetry?.remainingShots.map { "\($0)" } ?? "--", locked: "Read only, reported by the camera", action: nil),
+                open("Customize HUD", "Drag HUD buttons anywhere and tap Done") { $0.setEditingLayout(true) },
                 open("Card Browser", "Photos and videos on the SD card") { $0.presentCardBrowser() },
-                open("Live Debug Log", "Diagnostics") { s in
+                open("Live Debug Log", "Diagnostics, error filter and share") { s in
                     let vc = DebugLogViewController()
                     vc.modalPresentationStyle = .fullScreen
                     s.present(vc, animated: true)

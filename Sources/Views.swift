@@ -685,17 +685,25 @@ final class CleanFeedTelemetryView: UIView {
 final class AudioVUMeterView: UIView {
     private let leftBar = CALayer()
     private let rightBar = CALayer()
+    private let sourceLabel = UILabel()
     private var leftLevel: CGFloat = 0
     private var rightLevel: CGFloat = 0
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        backgroundColor = UIColor(white: 0, alpha: 0.65)
-        layer.cornerRadius = 5
+        backgroundColor = UIColor(white: 0, alpha: 0.68)
+        layer.cornerRadius = 6
+        layer.borderWidth = 0.5
+        layer.borderColor = UIColor(white: 1, alpha: 0.22).cgColor
         clipsToBounds = true
         isUserInteractionEnabled = false
         layer.addSublayer(leftBar)
         layer.addSublayer(rightBar)
+        sourceLabel.text = "MIC"
+        sourceLabel.font = UIFont.systemFont(ofSize: 7, weight: .bold)
+        sourceLabel.textColor = UIColor(white: 1, alpha: 0.85)
+        sourceLabel.textAlignment = .center
+        addSubview(sourceLabel)
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -715,7 +723,9 @@ final class AudioVUMeterView: UIView {
         let pad: CGFloat = 3
         let gap: CGFloat = 2
         let colW = max(2, (bounds.width - pad * 2 - gap) / 2)
-        let maxH = max(0, bounds.height - pad * 2)
+        let labelH: CGFloat = 10
+        sourceLabel.frame = CGRect(x: 0, y: 1, width: bounds.width, height: labelH)
+        let maxH = max(0, bounds.height - pad * 2 - labelH)
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)

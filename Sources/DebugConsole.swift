@@ -60,9 +60,12 @@ final class DebugLogViewController: UIViewController {
     private let textView = UITextView()
     private let header = UIView()
     private let titleLabel = UILabel()
+    private let filterBtn = ActionButton("ALL") {}
+    private let shareBtn = ActionButton("SHARE") {}
     private let copyBtn = ActionButton("COPY") {}
     private let clearBtn = ActionButton("CLEAR") {}
     private let closeBtn = ActionButton("CLOSE") {}
+    private var errorsOnly = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -79,6 +82,23 @@ final class DebugLogViewController: UIViewController {
                 self?.titleLabel.text = "LIVE PTP / DEBUG LOG"
             }
         }
+        filterBtn.onTap = { [weak self] in
+            guard let self = self else { return }
+            self.errorsOnly.toggle()
+            self.filterBtn.isOn = self.errorsOnly
+            self.filterBtn.setTitle(self.errorsOnly ? "ERR" : "ALL", for: .normal)
+            UISelectionFeedbackGenerator().selectionChanged()
+            self.reload()
+        }
+        shareBtn.onTap = { [weak self] in
+            guard let self = self else { return }
+            let txt = DebugLog.shared.allText()
+            guard !txt.isEmpty else { return }
+            let ac = UIActivityViewController(activityItems: [txt], applicationActivities: nil)
+            ac.popoverPresentationController?.sourceView = self.shareBtn
+            ac.popoverPresentationController?.sourceRect = self.shareBtn.bounds
+            self.present(ac, animated: true)
+        }
         clearBtn.onTap = { DebugLog.shared.clear() }
         closeBtn.onTap = { [weak self] in self?.dismiss(animated: true) }
 
@@ -88,7 +108,7 @@ final class DebugLogViewController: UIViewController {
         textView.isEditable = false
         textView.alwaysBounceVertical = true
 
-        [titleLabel, copyBtn, clearBtn, closeBtn].forEach { header.addSubview($0) }
+        [titleLabel, filterBtn, shareBtn, copyBtn, clearBtn, closeBtn].forEach { header.addSubview($0) }
         view.addSubview(header)
         view.addSubview(textView)
 
@@ -105,15 +125,28 @@ final class DebugLogViewController: UIViewController {
         super.viewDidLayoutSubviews()
         let area = view.bounds.inset(by: view.safeAreaInsets)
         header.frame = CGRect(x: area.minX, y: area.minY + 6, width: area.width, height: 40)
-        closeBtn.frame = CGRect(x: area.width - 72, y: 3, width: 64, height: 34)
-        clearBtn.frame = CGRect(x: closeBtn.frame.minX - 70, y: 3, width: 64, height: 34)
-        copyBtn.frame = CGRect(x: clearBtn.frame.minX - 66, y: 3, width: 60, height: 34)
-        titleLabel.frame = CGRect(x: 12, y: 0, width: max(80, copyBtn.frame.minX - 16), height: 40)
+        closeBtn.frame = CGRect(x: area.width - 66, y: 3, width: 58, height: 34)
+        clearBtn.frame = CGRect(x: closeBtn.frame.minX - 62, y: 3, width: 58, height: 34)
+        copyBtn.frame = CGRect(x: clearBtn.frame.minX - 58, y: 3, width: 54, height: 34)
+        shareBtn.frame = CGRect(x: copyBtn.frame.minX - 62, y: 3, width: 58, height: 34)
+        filterBtn.frame = CGRect(x: shareBtn.frame.minX - 52, y: 3, width: 48, height: 34)
+        titleLabel.frame = CGRect(x: 12, y: 0, width: max(60, filterBtn.frame.minX - 14), height: 40)
         textView.frame = CGRect(x: area.minX + 8, y: header.frame.maxY + 6, width: area.width - 16, height: area.height - 56)
     }
 
     private func reload() {
-        let txt = DebugLog.shared.allText()
+        let raw = DebugLog.shared.allText()
+        let txt: String
+        if errorsOnly && !raw.isEmpty {
+            let keys = ["error", "fail", "crash", "busy", "0x2019", "timeout", "disconnect", "low"]
+            let filtered = raw.components(separatedBy: "\n").filter { line in
+                let lc = line.lowercased()
+                return keys.contains { lc.contains($0) }
+            }
+            txt = filtered.isEmpty ? "No errors or warnings found in current log." : filtered.joined(separator: "\n")
+        } else {
+            txt = raw
+        }
         textView.text = txt.isEmpty ? "No events logged yet. Connect camera via USB or Wi-Fi and tap Touch AF / REC / settings." : txt
         if !txt.isEmpty {
             let range = NSRange(location: max(0, (textView.text as NSString).length - 1), length: 1)
