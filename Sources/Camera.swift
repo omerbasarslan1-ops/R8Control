@@ -53,6 +53,7 @@ struct CameraTelemetry {
     var batteryPercent: Int?
     var batteryLevelText: String?
     var remainingShots: Int?
+    var lens: String?
     var overheatWarning: Bool = false
 }
 

@@ -33,6 +33,8 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     private var lastPersonAFTime: TimeInterval = 0
     let status = UILabel()
     private let recPill = RecordingPillView(frame: .zero)
+    private var warnedCameraBattery = false
+    private var warnedPhoneBattery = false
     private let timeLabel = UILabel()
     private let hudToggleButton = ActionButton("HUD") {}
     private let doneEditButton = ActionButton("DONE") {}
@@ -161,6 +163,11 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
             $0.layer.borderColor = UIColor(white: 1, alpha: 0.14).cgColor
             $0.clipsToBounds = true
             view.addSubview($0)
+        }
+        // No panel behind the rails, so stepping around the notch does not cover the picture.
+        [hudLeftRail, hudRightRail].forEach {
+            $0.backgroundColor = .clear
+            $0.layer.borderWidth = 0
         }
         buildHUDRails()
         view.addSubview(hapticDial)
@@ -739,6 +746,9 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
 
     func cameraTelemetry(_ telemetry: CameraTelemetry) {
         latestTelemetry = telemetry
+        let low = telemetry.batteryLevelText == "LOW"
+        if low && !warnedCameraBattery { showWarning("Camera battery LOW") }
+        warnedCameraBattery = low
         let elapsed = recordStart.map { max(0, Int(Date().timeIntervalSince($0))) } ?? 0
         updateCleanFeedTelemetry(elapsed: elapsed)
     }
@@ -834,6 +844,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
             elapsed = max(0, Int(Date().timeIntervalSince(start)))
         }
         recPill.update(recording: recording, elapsed: elapsed)
+        recPill.isHidden = hudMode == .cleanFeed // the clean feed bar already shows REC
 
         var parts: [String] = ["\(fps)fps"]
         if let cam = latestTelemetry {
@@ -846,6 +857,9 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         }
         UIDevice.current.isBatteryMonitoringEnabled = true
         let level = UIDevice.current.batteryLevel
+        let phoneLow = level >= 0 && level < 0.15 && UIDevice.current.batteryState != .charging
+        if phoneLow && !warnedPhoneBattery { showWarning("iPhone battery below 15%") }
+        warnedPhoneBattery = phoneLow
         if level >= 0 { parts.append("📱\(Int(level * 100))%") }
         timeLabel.adjustsFontSizeToFitWidth = true
         timeLabel.minimumScaleFactor = 0.62
@@ -879,7 +893,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         let rightAnchorX = editingLayout ? doneEditButton.frame.minX - 6 : hudToggleButton.frame.minX - 6
         let timeW: CGFloat = isPad ? 240 : 188
         timeLabel.frame = CGRect(x: rightAnchorX - timeW, y: area.minY + 2, width: timeW, height: topBarH - 4)
-        recPill.frame = CGRect(x: timeLabel.frame.minX - (isPad ? 122 : 112), y: area.minY + 1, width: isPad ? 116 : 106, height: topBarH - 2)
+        recPill.frame = CGRect(x: timeLabel.frame.minX - (isPad ? 142 : 134), y: area.minY + 1, width: isPad ? 136 : 128, height: topBarH - 2)
         let statusRight = recording ? recPill.frame.minX : timeLabel.frame.minX
         let statusMaxW = max(80, statusRight - area.minX - 12)
         status.frame = CGRect(x: area.minX + 8, y: area.minY + 2, width: statusMaxW, height: topBarH - 4)
@@ -998,6 +1012,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         let showNormal = (hudMode == .normal)
         let showRails = (hudMode == .sidePanels)
         let showClean = (hudMode == .cleanFeed)
+        recPill.isHidden = showClean
         let normalViews: [UIView] = [tools, actions, settingsBar, status, timeLabel, hudToggleButton]
         if showNormal { normalViews.forEach { $0.isHidden = false } }
         if showRails { hudLeftRail.isHidden = false; hudRightRail.isHidden = false; refreshHUDRailLabels() }
@@ -1486,6 +1501,10 @@ extension MainViewController {
                             value: SettingsViewController.showHints ? "On" : "Off", locked: nil) { _, _ in
                     UserDefaults.standard.set(!SettingsViewController.showHints, forKey: "r8.hints")
                 },
+                SettingsRow(title: "Lens", hint: "Reported by the camera",
+                            value: latestTelemetry?.lens ?? "--", locked: "Read only, reported by the camera", action: nil),
+                SettingsRow(title: "Remaining Shots", hint: "Space left on the card",
+                            value: latestTelemetry?.remainingShots.map { "\($0)" } ?? "--", locked: "Read only, reported by the camera", action: nil),
                 open("Card Browser", "Photos and videos on the SD card") { $0.presentCardBrowser() },
                 open("Live Debug Log", "Diagnostics") { s in
                     let vc = DebugLogViewController()
@@ -1493,5 +1512,23 @@ extension MainViewController {
                     s.present(vc, animated: true)
                 }])
         ]
+    }
+}
+
+extension MainViewController {
+    /// Short banner that shows in every HUD mode.
+    fileprivate func showWarning(_ text: String) {
+        let label = UILabel()
+        label.text = "⚠️ " + text
+        label.font = UIFont.systemFont(ofSize: 14, weight: .bold)
+        label.textColor = .black
+        label.textAlignment = .center
+        label.backgroundColor = UIColor(red: 1.0, green: 0.62, blue: 0.16, alpha: 0.96)
+        label.layer.cornerRadius = 16
+        label.clipsToBounds = true
+        label.frame = CGRect(x: view.bounds.midX - 130, y: view.safeAreaInsets.top + 44, width: 260, height: 32)
+        view.addSubview(label)
+        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        UIView.animate(withDuration: 0.3, delay: 4, options: [], animations: { label.alpha = 0 }) { _ in label.removeFromSuperview() }
     }
 }

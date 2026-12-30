@@ -430,7 +430,13 @@ final class USBCamera: Camera {
                     } else if prop == captureTargetProp {
                         captureTargetCurrent = value
                     } else if prop == availableShotsProp {
-                        DebugLog.shared.add("USB AvailableShots (0xD11B) = \(value)")
+                        telemetry.remainingShots = Int(value)
+                        delegate?.cameraTelemetry(telemetry)
+                    } else if prop == 0xD1D8 {
+                        // Four ASCII bytes, little-endian (0x34324652 is "RF24").
+                        let bytes = (0..<4).map { UInt8((value >> UInt32(8 * $0)) & 0xFF) }.filter { $0 > 32 && $0 < 127 }
+                        telemetry.lens = bytes.isEmpty ? nil : String(bytes: bytes, encoding: .ascii)
+                        delegate?.cameraTelemetry(telemetry)
                     } else if prop == batteryProp {
                         let txt: String
                         switch value {

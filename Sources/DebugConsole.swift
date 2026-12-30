@@ -116,6 +116,7 @@ enum CrashLogger {
     static func install() {
         if let prev = UserDefaults.standard.string(forKey: key), !prev.isEmpty {
             DebugLog.shared.add("PREVIOUS CRASH:\n" + prev)
+            UserDefaults.standard.removeObject(forKey: key) // report each crash once
         }
         NSSetUncaughtExceptionHandler { ex in
             let summary = "\(ex.name.rawValue): \(ex.reason ?? "no reason")\n" + ex.callStackSymbols.prefix(12).joined(separator: "\n")
