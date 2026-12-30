@@ -29,11 +29,11 @@ final class CardBrowserViewController: UIViewController, UICollectionViewDataSou
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = UIColor(white: 0.06, alpha: 1)
+        view.backgroundColor = R8Theme.canvas
 
         titleLabel.text = "CARD BROWSER"
         titleLabel.font = UIFont.systemFont(ofSize: 15, weight: .bold)
-        titleLabel.textColor = .white
+        titleLabel.textColor = R8Theme.textPrimary
 
         closeButton.onTap = { [weak self] in
             self?.dismiss(animated: true) { self?.onDismiss?() }
@@ -41,13 +41,7 @@ final class CardBrowserViewController: UIViewController, UICollectionViewDataSou
         refreshButton.onTap = { [weak self] in self?.loadMedia() }
 
         segment.selectedSegmentIndex = 0
-        segment.backgroundColor = UIColor(white: 0.16, alpha: 1)
-        segment.tintColor = UIColor(red: 1.0, green: 0.56, blue: 0.10, alpha: 1)
-        if #available(iOS 13.0, *) {
-            segment.selectedSegmentTintColor = UIColor(red: 1.0, green: 0.56, blue: 0.10, alpha: 1)
-        }
-        segment.setTitleTextAttributes([.foregroundColor: UIColor.white], for: .normal)
-        segment.setTitleTextAttributes([.foregroundColor: UIColor.black], for: .selected)
+        R8Theme.styleSegment(segment)
         segment.addTarget(self, action: #selector(filterChanged), for: .valueChanged)
 
         messageLabel.font = UIFont.systemFont(ofSize: 13, weight: .medium)
@@ -57,7 +51,7 @@ final class CardBrowserViewController: UIViewController, UICollectionViewDataSou
         messageLabel.text = "Loading camera card…"
 
         progressBar.trackTintColor = UIColor(white: 0.2, alpha: 1)
-        progressBar.progressTintColor = UIColor(red: 1.0, green: 0.56, blue: 0.10, alpha: 1)
+        progressBar.progressTintColor = R8Theme.amber
         progressBar.isHidden = true
 
         let layout = UICollectionViewFlowLayout()

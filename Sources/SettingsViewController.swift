@@ -17,7 +17,7 @@ final class SettingsViewController: UITableViewController, UISearchBarDelegate {
     private let source: () -> [SettingsSection]
     private var sections: [SettingsSection] = []
     private var query = ""
-    private let amber = UIColor(red: 1.0, green: 0.62, blue: 0.16, alpha: 1)
+    private let amber = R8Theme.amber
 
     private let searchable: Bool
     private static let pinKey = "r8.pinned"
@@ -43,8 +43,8 @@ final class SettingsViewController: UITableViewController, UISearchBarDelegate {
         navigationController?.navigationBar.barStyle = .black
         navigationController?.navigationBar.tintColor = amber
         navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(close))
-        tableView.backgroundColor = UIColor(white: 0.05, alpha: 1)
-        tableView.separatorColor = UIColor(white: 1, alpha: 0.12)
+        tableView.backgroundColor = R8Theme.canvas
+        tableView.separatorColor = R8Theme.border
         tableView.rowHeight = UITableView.automaticDimension
         tableView.estimatedRowHeight = 64
         let search = UISearchBar(frame: CGRect(x: 0, y: 0, width: 0, height: 52))
@@ -116,7 +116,7 @@ final class SettingsViewController: UITableViewController, UISearchBarDelegate {
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let row = sections[indexPath.section].rows[indexPath.row]
         let cell = UITableViewCell(style: .value1, reuseIdentifier: nil)
-        cell.backgroundColor = UIColor(white: 0.11, alpha: 1)
+        cell.backgroundColor = R8Theme.surface
         let text = NSMutableAttributedString(string: row.title, attributes: [
             .font: UIFont.systemFont(ofSize: 16, weight: .semibold), .foregroundColor: UIColor.white])
         if let note = row.locked ?? (SettingsViewController.showHints ? row.hint : nil) {

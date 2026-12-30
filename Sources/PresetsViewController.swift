@@ -15,24 +15,18 @@ final class PresetsViewController: UIViewController, UITableViewDataSource, UITa
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = UIColor(white: 0.06, alpha: 1)
+        view.backgroundColor = R8Theme.canvas
 
         titleLabel.text = "SAVED PRESETS"
         titleLabel.font = UIFont.systemFont(ofSize: 15, weight: .bold)
-        titleLabel.textColor = .white
+        titleLabel.textColor = R8Theme.textPrimary
 
         saveButton.isOn = true
         saveButton.onTap = { [weak self] in self?.promptSave() }
         closeButton.onTap = { [weak self] in self?.dismiss(animated: true) }
 
         segment.selectedSegmentIndex = 0
-        segment.backgroundColor = UIColor(white: 0.16, alpha: 1)
-        segment.tintColor = UIColor(red: 1.0, green: 0.56, blue: 0.10, alpha: 1)
-        if #available(iOS 13.0, *) {
-            segment.selectedSegmentTintColor = UIColor(red: 1.0, green: 0.56, blue: 0.10, alpha: 1)
-        }
-        segment.setTitleTextAttributes([.foregroundColor: UIColor.white], for: .normal)
-        segment.setTitleTextAttributes([.foregroundColor: UIColor.black], for: .selected)
+        R8Theme.styleSegment(segment)
         segment.addTarget(self, action: #selector(filterChanged), for: .valueChanged)
 
         table.backgroundColor = .clear
@@ -98,7 +92,7 @@ final class PresetsViewController: UIViewController, UITableViewDataSource, UITa
         let cell = tableView.dequeueReusableCell(withIdentifier: "preset")
             ?? UITableViewCell(style: .subtitle, reuseIdentifier: "preset")
         let p = filtered[indexPath.row]
-        cell.backgroundColor = UIColor(white: 0.10, alpha: 1)
+        cell.backgroundColor = R8Theme.surface
         let bg = UIView()
         bg.backgroundColor = UIColor(white: 0.18, alpha: 1)
         cell.selectedBackgroundView = bg

@@ -69,7 +69,7 @@ final class DebugLogViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = UIColor(white: 0.06, alpha: 1)
+        view.backgroundColor = R8Theme.canvas
 
         titleLabel.text = "LIVE PTP / DEBUG LOG"
         titleLabel.font = UIFont.systemFont(ofSize: 14, weight: .bold)
@@ -102,8 +102,11 @@ final class DebugLogViewController: UIViewController {
         clearBtn.onTap = { DebugLog.shared.clear() }
         closeBtn.onTap = { [weak self] in self?.dismiss(animated: true) }
 
-        textView.backgroundColor = UIColor(white: 0.03, alpha: 1)
-        textView.textColor = UIColor(red: 0.55, green: 0.96, blue: 0.65, alpha: 1)
+        textView.backgroundColor = R8Theme.surface
+        textView.layer.cornerRadius = 10
+        textView.layer.borderWidth = 1.0 / UIScreen.main.scale
+        textView.layer.borderColor = R8Theme.border.cgColor
+        textView.textColor = R8Theme.okGreen
         textView.font = UIFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         textView.isEditable = false
         textView.alwaysBounceVertical = true
