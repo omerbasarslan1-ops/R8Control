@@ -434,7 +434,12 @@ final class USBCamera: Camera {
                         delegate?.cameraTelemetry(telemetry)
                     } else if prop == 0xD1D8 {
                         // Four ASCII bytes, little-endian (0x34324652 is "RF24").
-                        let bytes = (0..<4).map { UInt8((value >> UInt32(8 * $0)) & 0xFF) }.filter { $0 > 32 && $0 < 127 }
+                        var bytes: [UInt8] = []
+                        for index in 0..<4 {
+                            let shift: UInt32 = UInt32(index) * 8
+                            let byte = UInt8(truncatingIfNeeded: value >> shift)
+                            if byte > 32 && byte < 127 { bytes.append(byte) }
+                        }
                         telemetry.lens = bytes.isEmpty ? nil : String(bytes: bytes, encoding: .ascii)
                         delegate?.cameraTelemetry(telemetry)
                     } else if prop == batteryProp {
