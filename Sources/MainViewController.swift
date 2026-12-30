@@ -8,6 +8,9 @@ import UniformTypeIdentifiers
 
 final class MainViewController: UIViewController, CameraDelegate, UIDocumentPickerDelegate, UIGestureRecognizerDelegate {
     var camera: Camera?
+    private var isRenderingFrame = false
+    private var lastFrameTimestamp: CFTimeInterval = 0
+    private var ptpipFallbackAttempted = false
     let pro = ProState()
     private var assists = Assists()
     private let recorder = PreviewRecorder()
@@ -801,6 +804,13 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     private var slowLoggedAt = Date.distantPast
 
     func cameraFrame(_ jpeg: Data) {
+        let now = CACurrentMediaTime()
+        if isRenderingFrame { return }
+        if now - lastFrameTimestamp < 0.055 { return }
+        isRenderingFrame = true
+        lastFrameTimestamp = now
+        defer { isRenderingFrame = false }
+
         // Keep the newest frame that arrives while one is being drawn instead of dropping it.
         if processing { waitingFrame = jpeg; return }
         processing = true

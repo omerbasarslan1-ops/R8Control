@@ -6,6 +6,7 @@ import UIKit
 final class WiFiCamera: Camera {
     weak var delegate: CameraDelegate?
     var onCardMediaUpdated: (() -> Void)?
+    var onPTPIPDetected: ((String) -> Void)?
     private let host: String
     private let base: String
     private let session: URLSession
@@ -48,7 +49,8 @@ final class WiFiCamera: Camera {
                 conn.cancel()
                 DispatchQueue.main.async {
                     DebugLog.shared.add("WiFi PTP/IP port 15740 OPEN on \(hostStr)")
-                    self?.delegate?.cameraStatus("PTP/IP (15740) detected — CCAPI not active on camera")
+                    self?.delegate?.cameraStatus("PTP/IP (15740) detected — switching transport…")
+                    self?.onPTPIPDetected?(hostStr)
                 }
             case .failed:
                 conn.cancel()
