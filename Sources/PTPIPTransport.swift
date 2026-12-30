@@ -20,7 +20,7 @@ final class PTPIPTransport: USBTransport {
 
     override func start() {
         closed = false
-        command = open { [weak self] c in self?.initCommand(c) }
+        command = open("command") { [weak self] c in self?.initCommand(c) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
             if let self = self, !self.ready { self.fail("no answer from \(self.host)") }
         }
@@ -62,13 +62,13 @@ final class PTPIPTransport: USBTransport {
         }
     }
 
-    private func open(_ then: @escaping (NWConnection) -> Void) -> NWConnection {
+    private func open(_ channel: String, _ then: @escaping (NWConnection) -> Void) -> NWConnection {
         let c = NWConnection(host: NWEndpoint.Host(host), port: 15740, using: .tcp)
         c.stateUpdateHandler = { [weak self, weak c] state in
             guard let c = c else { return }
             switch state {
             case .ready:
-                DebugLog.shared.add("PTP/IP: TCP connected")
+                DebugLog.shared.add("PTP/IP: \(channel) channel TCP connected")
                 then(c)
             case .waiting(let error):
                 DebugLog.shared.add("PTP/IP: waiting (\(error.localizedDescription)). Check Local Network permission and the IP")
@@ -100,10 +100,11 @@ final class PTPIPTransport: USBTransport {
     }
 
     private func read(_ c: NWConnection, _ done: @escaping (UInt32, Data) -> Void) {
-        c.receive(minimumIncompleteLength: 8, maximumLength: 8) { [weak self] head, _, _, _ in
+        c.receive(minimumIncompleteLength: 8, maximumLength: 8) { [weak self] head, _, isComplete, error in
             guard let self = self, !self.closed else { return }
             guard let head = head, head.count == 8, head.le32(0) >= 8, head.le32(0) < 20_000_000 else {
-                self.fail("connection closed")
+                let got = head?.map { String(format: "%02X", $0) }.joined() ?? "nothing"
+                self.fail("connection closed (got \(got), complete \(isComplete), error \(error?.localizedDescription ?? "none"))")
                 return
             }
             let type = head.le32(4)
@@ -138,7 +139,7 @@ final class PTPIPTransport: USBTransport {
             }
             let number = reply.le32(0)
             DebugLog.shared.add("PTP/IP: camera accepted, opening event channel")
-            self.event = self.open { [weak self] e in self?.initEvent(e, number) }
+            self.event = self.open("event") { [weak self] e in self?.initEvent(e, number) }
         }
     }
 
@@ -146,8 +147,14 @@ final class PTPIPTransport: USBTransport {
         var body = Data()
         body.appendLE(number)
         write(e, 3, body)
+        DebugLog.shared.add("PTP/IP: event init sent (connection \(number)), waiting for ack")
+        // Name the step that stalls instead of waiting silently for the 60 s limit.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+            if let self = self, !self.ready { self.fail("stalled after camera approval, see the last PTP/IP step above") }
+        }
         read(e) { [weak self] type, _ in
             guard let self = self, let c = self.command else { return }
+            DebugLog.shared.add("PTP/IP: event channel replied, packet type \(type)")
             guard type == 4 else { self.fail("event channel refused"); return }
             self.drainEvents(e)
             self.readCommand(c)
@@ -157,9 +164,11 @@ final class PTPIPTransport: USBTransport {
             open.appendLE16(0x1002)
             open.appendLE(0)
             open.appendLE(1)
+            DebugLog.shared.add("PTP/IP: OpenSession sent, waiting for response")
             self.send(open, outData: nil) { [weak self] response, _, _ in
                 guard let self = self else { return }
                 let code = response.count >= 8 ? response.le16(6) : 0
+                DebugLog.shared.add(String(format: "PTP/IP: OpenSession response 0x%04X", code))
                 guard code == 0x2001 || code == 0x201E else { self.fail("could not open a session"); return }
                 self.ready = true
                 self.onReady?("Camera at \(self.host)")
@@ -189,6 +198,7 @@ final class PTPIPTransport: USBTransport {
                 self.pending = nil
                 p.done(response, data, nil)
             }
+            if !self.ready { DebugLog.shared.add("PTP/IP: command channel packet type \(type), \(body.count) bytes") }
             self.readCommand(c)
         }
     }
