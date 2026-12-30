@@ -250,7 +250,7 @@ final class WiFiCamera: Camera {
     // MARK: Card Browser (CCAPI — scans ALL SD card folders)
     func setCameraZoom(level: Int) {
         let action = level > 1 ? "magnify" : "off"
-        DebugLog.shared.add("WiFi Zoom -> \(level)x (\(action))")
+        DebugLog.shared.add("WiFi Zoom \(level)x (\(action))")
         call("POST", "/shooting/liveview/clickdetail", ["position": ["x": 50, "y": 50]]) { [weak self] _, status in
             if status >= 200 && status < 300 {
                 self?.delegate?.cameraStatus("Camera Zoom \(level)x")
@@ -264,7 +264,7 @@ final class WiFiCamera: Camera {
 
     func setVideoSystem(_ system: VideoSystem) {
         let val = system == .pal ? "pal" : "ntsc"
-        DebugLog.shared.add("WiFi VideoSystem -> \(val)")
+        DebugLog.shared.add("WiFi VideoSystem \(val)")
         call("PUT", "/shooting/settings/videoformat", ["value": val]) { [weak self] _, status in
             if status >= 200 && status < 300 {
                 self?.delegate?.cameraStatus("Video system: \(system.rawValue)")

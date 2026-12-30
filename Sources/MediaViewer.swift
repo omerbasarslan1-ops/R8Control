@@ -27,15 +27,17 @@ final class MediaViewerController: UIViewController, UIPageViewControllerDataSou
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .black
+        view.backgroundColor = R8Theme.canvas
         pages.dataSource = self
         pages.delegate = self
         addChild(pages)
         view.addSubview(pages.view)
         pages.didMove(toParent: self)
-        caption.textColor = .white
-        caption.backgroundColor = UIColor(white: 0, alpha: 0.6)
+        caption.textColor = R8Theme.textPrimary
+        caption.backgroundColor = R8Theme.surface.withAlphaComponent(0.86)
         caption.layer.cornerRadius = 11
+        caption.layer.borderWidth = 1.0 / UIScreen.main.scale
+        caption.layer.borderColor = R8Theme.border.cgColor
         caption.clipsToBounds = true
         caption.textAlignment = .center
         caption.font = UIFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
@@ -156,7 +158,7 @@ private final class MediaPage: UIViewController, UIScrollViewDelegate {
         scroll.addSubview(image)
         view.addSubview(scroll)
         view.addSubview(spinner)
-        status.textColor = UIColor(white: 0.85, alpha: 1)
+        status.textColor = R8Theme.textSecondary
         status.font = UIFont.systemFont(ofSize: 13, weight: .medium)
         status.textAlignment = .center
         status.numberOfLines = 2

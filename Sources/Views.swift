@@ -24,10 +24,10 @@ final class ActionButton: UIButton {
                 anim.timeOffset = Double(arc4random_uniform(100)) / 400.0
                 anim.isAdditive = true
                 layer.add(anim, forKey: "jiggle")
-                layer.borderColor = UIColor(red: 1.0, green: 0.72, blue: 0.22, alpha: 0.72).cgColor
+                layer.borderColor = R8Theme.amber.withAlphaComponent(0.72).cgColor
             } else {
                 layer.removeAnimation(forKey: "jiggle")
-                layer.borderColor = isOn ? UIColor(white: 1, alpha: 0.35).cgColor : UIColor(white: 1, alpha: 0.10).cgColor
+                layer.borderColor = isOn ? UIColor(white: 1, alpha: 0.42).cgColor : R8Theme.border.cgColor
             }
         }
     }
@@ -57,8 +57,8 @@ final class ActionButton: UIButton {
         titleLabel?.minimumScaleFactor = 0.72
         layer.cornerRadius = isPad ? 12 : 10
         layer.borderWidth = 1
-        backgroundColor = UIColor(white: 0.14, alpha: 0.85)
-        layer.borderColor = UIColor(white: 1, alpha: 0.10).cgColor
+        backgroundColor = R8Theme.surfaceElevated.withAlphaComponent(0.90)
+        layer.borderColor = R8Theme.border.cgColor
         if #available(iOS 13.0, *) { layer.cornerCurve = .continuous }
         addTarget(self, action: #selector(tapped), for: .touchUpInside)
     }
@@ -519,19 +519,19 @@ final class FocusPullBar: UIView {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        backgroundColor = UIColor(white: 0.08, alpha: 0.92)
+        backgroundColor = R8Theme.surface.withAlphaComponent(0.92)
         layer.cornerRadius = 12
         layer.borderWidth = 1
-        layer.borderColor = UIColor(white: 1, alpha: 0.14).cgColor
+        layer.borderColor = R8Theme.border.cgColor
         if #available(iOS 13.0, *) { layer.cornerCurve = .continuous }
 
         info.font = UIFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .semibold)
-        info.textColor = UIColor(white: 0.85, alpha: 1)
+        info.textColor = R8Theme.textPrimary
         info.textAlignment = .center
         info.text = "POS 0   A: --   B: --"
 
         progress.trackTintColor = UIColor(white: 0.25, alpha: 1)
-        progress.progressTintColor = UIColor(red: 1.0, green: 0.56, blue: 0.10, alpha: 1)
+        progress.progressTintColor = R8Theme.amber
         progress.layer.cornerRadius = 2
         progress.clipsToBounds = true
 
@@ -645,7 +645,7 @@ final class CleanFeedTelemetryView: UIView {
         addSubview(bgPill)
 
         dot.layer.cornerRadius = 3.5
-        dot.backgroundColor = UIColor(red: 0.92, green: 0.16, blue: 0.18, alpha: 1)
+        dot.backgroundColor = R8Theme.tallyRed
         dot.isHidden = true
         addSubview(dot)
 

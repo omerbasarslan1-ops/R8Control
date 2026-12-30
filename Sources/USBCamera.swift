@@ -612,13 +612,13 @@ final class USBCamera: Camera {
     // MARK: Card Browser
     func setCameraZoom(level: Int) {
         // 0xD11B is AvailableShots (read-only) on Canon EOS; log clearly rather than sending invalid write
-        DebugLog.shared.add("Camera Zoom requested (\(level)x) — use live magnify/crop on iOS or camera Magnify button")
+        DebugLog.shared.add("USB Zoom \(level)x (unsupported: 0xD11B read-only)")
         delegate?.cameraStatus("Monitor Zoom \(level)x (0xD11B is read-only AvailableShots on EOS R8)")
     }
 
     func setVideoSystem(_ system: VideoSystem) {
         // 0xD1BC is LvViewTypeSelect, not NTSC/PAL Video System; guide user directly to R8 menu
-        DebugLog.shared.add("Video System \(system.rawValue) requested — must be toggled in EOS R8 menu (Setup > Video system)")
+        DebugLog.shared.add("USB VideoSystem \(system.rawValue) (menu only)")
         delegate?.cameraStatus("Change \(system.rawValue) in R8 menu (Setup → Video system)")
     }
 

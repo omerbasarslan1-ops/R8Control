@@ -105,7 +105,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
 
         stage.clipsToBounds = true
         stage.layer.cornerRadius = 12
-        stage.layer.borderColor = UIColor(red: 0.92, green: 0.14, blue: 0.16, alpha: 0.95).cgColor
+        stage.layer.borderColor = R8Theme.tallyRed.withAlphaComponent(0.95).cgColor
         stage.layer.borderWidth = 0
         if #available(iOS 13.0, *) { stage.layer.cornerCurve = .continuous }
         view.addSubview(stage)
@@ -141,14 +141,15 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         view.addSubview(hudToggleButton)
 
         doneEditButton.onTap = { [weak self] in self?.setEditingLayout(false) }
-        doneEditButton.backgroundColor = UIColor(red: 1.0, green: 0.56, blue: 0.10, alpha: 0.95)
+        doneEditButton.backgroundColor = R8Theme.amber.withAlphaComponent(0.95)
+        doneEditButton.setTitleColor(.black, for: .normal)
         doneEditButton.isHidden = true
         doneEditButton.alpha = 0
         view.addSubview(doneEditButton)
 
         view.addSubview(cleanTopBar)
         view.addSubview(cleanBottomBar)
-        lutSplitLine.backgroundColor = UIColor(red: 1.0, green: 0.56, blue: 0.10, alpha: 0.9)
+        lutSplitLine.backgroundColor = R8Theme.amber.withAlphaComponent(0.9)
         lutSplitLine.isHidden = true
         lutSplitLine.isUserInteractionEnabled = false
         stage.addSubview(lutSplitLine)
@@ -1541,7 +1542,7 @@ extension MainViewController {
         label.font = UIFont.systemFont(ofSize: 14, weight: .bold)
         label.textColor = .black
         label.textAlignment = .center
-        label.backgroundColor = UIColor(red: 1.0, green: 0.62, blue: 0.16, alpha: 0.96)
+        label.backgroundColor = R8Theme.amber.withAlphaComponent(0.96)
         label.layer.cornerRadius = 16
         label.clipsToBounds = true
         label.frame = CGRect(x: view.bounds.midX - 130, y: view.safeAreaInsets.top + 44, width: 260, height: 32)

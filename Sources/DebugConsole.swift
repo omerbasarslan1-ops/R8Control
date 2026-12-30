@@ -141,7 +141,7 @@ final class DebugLogViewController: UIViewController {
         let raw = DebugLog.shared.allText()
         let txt: String
         if errorsOnly && !raw.isEmpty {
-            let keys = ["error", "fail", "crash", "busy", "0x2019", "timeout", "disconnect", "low"]
+            let keys = ["error", "fail", "crash", "busy", "0x2019", "timeout", "disconnect", "refused", "unsupported", "low battery", "below 15%", "overheat"]
             let filtered = raw.components(separatedBy: "\n").filter { line in
                 let lc = line.lowercased()
                 return keys.contains { lc.contains($0) }

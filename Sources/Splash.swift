@@ -4,7 +4,6 @@ import UIKit
 final class SplashView: UIView {
     private let title = UILabel()
     private var started = false
-    private let accent = UIColor(red: 1.0, green: 0.56, blue: 0.10, alpha: 1)
 
     static var enabled: Bool {
         get { return UserDefaults.standard.bool(forKey: "r8.splash.enabled") } // default false -> instant launch!
@@ -13,7 +12,7 @@ final class SplashView: UIView {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        backgroundColor = .black
+        backgroundColor = R8Theme.canvas
         autoresizingMask = [.flexibleWidth, .flexibleHeight]
 
         if !SplashView.enabled {
@@ -24,12 +23,12 @@ final class SplashView: UIView {
 
         title.text = "R8 CONTROL"
         title.font = UIFont.systemFont(ofSize: 26, weight: .heavy)
-        title.textColor = .white
+        title.textColor = R8Theme.textPrimary
         title.textAlignment = .center
         addSubview(title)
 
         let line = UIView()
-        line.backgroundColor = accent
+        line.backgroundColor = R8Theme.amber
         line.tag = 99
         addSubview(line)
 
