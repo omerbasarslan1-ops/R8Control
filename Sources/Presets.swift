@@ -98,6 +98,28 @@ final class PresetStore {
             zebra: 95, peaking: true, falseColor: false, mono: false,
             histogram: false, waveform: false,
             lutName: LUTManager.clog3BuiltInName, lutIntensity: 1.0
+        ),
+        CameraPreset(
+            id: "builtin-video-4k30-is",
+            name: "4K 30p Handheld",
+            category: .video,
+            isBuiltIn: true,
+            cameraSettings: ["framerate": "4K 30p", "shutter": "1/60", "stabilization": "ON"],
+            squeeze: 1.0, guideRatio: 16.0 / 9.0, grid: 1, crosshair: false,
+            zebra: 95, peaking: true, falseColor: false, mono: false,
+            histogram: false, waveform: false,
+            lutName: LUTManager.offName, lutIntensity: 1.0
+        ),
+        CameraPreset(
+            id: "builtin-video-120p",
+            name: "FHD 120p Slo-Mo",
+            category: .video,
+            isBuiltIn: true,
+            cameraSettings: ["framerate": "FHD 120p", "shutter": "1/250", "stabilization": "OFF"],
+            squeeze: 1.0, guideRatio: 16.0 / 9.0, grid: 1, crosshair: false,
+            zebra: 95, peaking: true, falseColor: false, mono: false,
+            histogram: false, waveform: false,
+            lutName: LUTManager.offName, lutIntensity: 1.0
         )
     ]
 

@@ -2,7 +2,7 @@ import Network
 import Foundation
 import UIKit
 
-/// Canon Camera Control API (CCAPI) over Wi-Fi. CCAPI must be activated on the camera.
+/// Canon Camera Control API (CCAPI) over Wi-Fi with automatic ver100/ver110/ver120 endpoint discovery.
 final class WiFiCamera: Camera {
     weak var delegate: CameraDelegate?
     var onCardMediaUpdated: (() -> Void)?
@@ -13,25 +13,35 @@ final class WiFiCamera: Camera {
     private var liveViewPaused = false
     private var timer: Timer?
     private var lastRecordingState = false
+    private var telemetry = CameraTelemetry()
 
-    private let keys: [Setting: String] = [
-        .iso: "iso",
-        .shutter: "tv",
-        .aperture: "av",
-        .wb: "wb",
-        .kelvin: "colortemperature",
-        .ev: "exposure",
-        .framerate: "moviesize",
-        .stabilization: "moviedigitalis"
+    /// Discovered setting key -> absolute endpoint URL (prefers highest supported CCAPI version).
+    private var discoveredEndpoints: [String: String] = [:]
+    /// Cached latest option lists for smart matching (e.g. "4K 24p" -> "4kuhd_2398p_ipb", "ON" -> "enable").
+    private var cachedOptions: [Setting: [String]] = [:]
+    private var videoSystemEndpoint: String?
+
+    private let candidateKeys: [Setting: [String]] = [
+        .iso: ["iso"],
+        .shutter: ["tv"],
+        .aperture: ["av"],
+        .wb: ["wb"],
+        .kelvin: ["colortemperature"],
+        .ev: ["exposure"],
+        .framerate: ["moviesize", "moviequality", "movierecordingsize"],
+        .stabilization: ["moviedigitalis", "digitalis", "movieis"],
+        .driveMode: ["drive", "drivemode"],
+        .meteringMode: ["metering", "meteringmode"],
+        .afOperation: ["afoperation", "afmethod"],
+        .pictureStyle: ["picturestyle"]
     ]
-
 
     private func probePTPIPPort() {
         guard #available(iOS 12.0, *) else { return }
         guard let hostStr = URL(string: base)?.host else { return }
-        let host = NWEndpoint.Host(hostStr)
+        let nwHost = NWEndpoint.Host(hostStr)
         guard let port = NWEndpoint.Port(rawValue: 15740) else { return }
-        let conn = NWConnection(host: host, port: port, using: .tcp)
+        let conn = NWConnection(host: nwHost, port: port, using: .tcp)
         conn.stateUpdateHandler = { [weak self] state in
             switch state {
             case .ready:
@@ -65,7 +75,11 @@ final class WiFiCamera: Camera {
                       absoluteURL: String? = nil,
                       done: @escaping (Data?, Int) -> Void = { _, _ in }) {
         let urlString = absoluteURL ?? (base + path)
-        guard let url = URL(string: urlString) else { delegate?.cameraStatus("Bad IP address"); return }
+        guard let url = URL(string: urlString) else {
+            delegate?.cameraStatus("Bad IP address")
+            done(nil, 0)
+            return
+        }
         var request = URLRequest(url: url)
         request.httpMethod = method
         if let body = body {
@@ -82,20 +96,78 @@ final class WiFiCamera: Camera {
         running = true
         liveViewPaused = false
         lastRecordingState = false
+        discoveredEndpoints.removeAll()
+        cachedOptions.removeAll()
+        videoSystemEndpoint = nil
+        telemetry = CameraTelemetry()
         delegate?.cameraRecording(false)
         delegate?.cameraStatus("Wi-Fi: connecting…")
-        call("POST", "/shooting/liveview", ["liveviewsize": "medium", "cameradisplay": "on"]) { [weak self] _, status in
+
+        // Discover actual CCAPI API versions/endpoints (ver100 / ver110 / ver120 / ver130) first.
+        discoverEndpoints { [weak self] in
             guard let self = self, self.running else { return }
-            if status == 200 {
-                self.delegate?.cameraStatus("Wi-Fi connected")
-                self.nextFrame()
-                self.refresh()
-                self.timer = Timer.scheduledTimer(withTimeInterval: 2.5, repeats: true) { [weak self] _ in self?.refresh() }
-            } else {
-                self.delegate?.cameraStatus("Wi-Fi failed (\(status)): check IP and CCAPI")
-                self.probePTPIPPort()
+            let lvURL = self.discoveredEndpoints["liveview"]
+            self.call("POST", "/shooting/liveview", ["liveviewsize": "medium", "cameradisplay": "on"], absoluteURL: lvURL) { [weak self] _, status in
+                guard let self = self, self.running else { return }
+                DebugLog.shared.add("CCAPI connect liveview status=\(status)")
+                if status == 200 {
+                    self.delegate?.cameraStatus("Wi-Fi connected")
+                    self.nextFrame()
+                    self.refresh()
+                    self.timer?.invalidate()
+                    self.timer = Timer.scheduledTimer(withTimeInterval: 2.5, repeats: true) { [weak self] _ in self?.refresh() }
+                } else {
+                    self.delegate?.cameraStatus("Wi-Fi failed (\(status)): check IP and CCAPI")
+                    self.probePTPIPPort()
+                }
             }
         }
+    }
+
+    private func discoverEndpoints(_ done: @escaping () -> Void) {
+        call("GET", "", nil, absoluteURL: "\(host)/ccapi") { [weak self] data, status in
+            guard let self = self else { return }
+            if status == 200, let data = data,
+               let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+                let versions = root.keys.sorted() // ver100 < ver110 < ver120 < ver130
+                var foundLog: [String] = []
+                for ver in versions {
+                    guard let entries = root[ver] as? [[String: Any]] else { continue }
+                    for entry in entries {
+                        guard let path = entry["path"] as? String else { continue }
+                        let full = path.hasPrefix("http") ? path : self.host + path
+                        let lower = path.lowercased()
+                        if lower.hasSuffix("/shooting/liveview") {
+                            self.discoveredEndpoints["liveview"] = full
+                        } else if lower.contains("/shooting/settings/videoformat") || lower.contains("/shooting/settings/videosystem") {
+                            self.videoSystemEndpoint = full
+                            foundLog.append("videosys(\(ver))")
+                        } else if lower.contains("/shooting/settings/") {
+                            let tail = (lower as NSString).lastPathComponent
+                            self.discoveredEndpoints[tail] = full
+                            if tail.contains("movie") || tail.contains("digital") {
+                                foundLog.append("\(tail)(\(ver))")
+                            }
+                        }
+                    }
+                }
+                DebugLog.shared.add("CCAPI discovered versions=\(versions.joined(separator: ",")) movie/is=[\(foundLog.joined(separator: ", "))]")
+            } else {
+                DebugLog.shared.add("CCAPI /ccapi discovery status=\(status), using ver100 defaults")
+            }
+            done()
+        }
+    }
+
+    private func resolvedKeyAndURL(for setting: Setting) -> (key: String, url: String)? {
+        guard let keys = candidateKeys[setting] else { return nil }
+        for k in keys {
+            if let url = discoveredEndpoints[k] {
+                return (k, url)
+            }
+        }
+        guard let fallback = keys.first else { return nil }
+        return (fallback, "\(base)/shooting/settings/\(fallback)")
     }
 
     func disconnect() {
@@ -105,7 +177,8 @@ final class WiFiCamera: Camera {
         timer = nil
         lastRecordingState = false
         delegate?.cameraRecording(false)
-        call("POST", "/shooting/liveview", ["liveviewsize": "off", "cameradisplay": "on"])
+        let lvURL = discoveredEndpoints["liveview"]
+        call("POST", "/shooting/liveview", ["liveviewsize": "off", "cameradisplay": "on"], absoluteURL: lvURL)
         session.finishTasksAndInvalidate()
     }
 
@@ -123,25 +196,50 @@ final class WiFiCamera: Camera {
             guard let self = self, self.running, !self.liveViewPaused else { return }
             if status == 200, let data = data { self.delegate?.cameraFrame(data) }
             let delay: TimeInterval = (status == 200) ? 0.02 : (status == 503 ? 0.35 : 0.25)
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { self.nextFrame() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.nextFrame() }
         }
+    }
+
+    private func publishItem(_ setting: Setting, item: [String: Any]) {
+        guard let value = item["value"] else { return }
+        var options: [String] = []
+        if let list = item["ability"] as? [Any] {
+            options = list.map { "\($0)" }
+        } else if let range = item["ability"] as? [String: Any],
+                  let low = range["min"] as? Int, let high = range["max"] as? Int,
+                  let step = range["step"] as? Int, step > 0 {
+            options = stride(from: low, through: high, by: step).map { "\($0)" }
+        }
+        cachedOptions[setting] = options
+        delegate?.cameraSetting(setting, SettingState(current: "\(value)", options: options))
     }
 
     private func refresh() {
         call("GET", "/shooting/settings") { [weak self] data, _ in
             guard let self = self, self.running, let data = data,
                   let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return }
-            for (setting, key) in self.keys {
-                guard let item = json[key] as? [String: Any], let value = item["value"] else { continue }
-                var options: [String] = []
-                if let list = item["ability"] as? [Any] {
-                    options = list.map { "\($0)" }
-                } else if let range = item["ability"] as? [String: Any],
-                          let low = range["min"] as? Int, let high = range["max"] as? Int,
-                          let step = range["step"] as? Int, step > 0 {
-                    options = stride(from: low, through: high, by: step).map { "\($0)" }
+            var missingSettings: [Setting] = []
+            for (setting, keys) in self.candidateKeys {
+                var matched = false
+                for key in keys {
+                    if let item = json[key] as? [String: Any] {
+                        self.publishItem(setting, item: item)
+                        matched = true
+                        break
+                    }
                 }
-                self.delegate?.cameraSetting(setting, SettingState(current: "\(value)", options: options))
+                if !matched, keys.contains(where: { self.discoveredEndpoints[$0] != nil }) {
+                    missingSettings.append(setting)
+                }
+            }
+            // Fetch newer ver110+ endpoints (such as moviedigitalis / moviequality) directly when advertised.
+            for setting in missingSettings {
+                guard let resolved = self.resolvedKeyAndURL(for: setting) else { continue }
+                self.call("GET", "", nil, absoluteURL: resolved.url) { [weak self] sData, sStatus in
+                    guard let self = self, self.running, sStatus == 200, let sData = sData,
+                          let item = (try? JSONSerialization.jsonObject(with: sData)) as? [String: Any] else { return }
+                    self.publishItem(setting, item: item)
+                }
             }
         }
         // Keep recording tally synced with the camera's actual state.
@@ -157,29 +255,40 @@ final class WiFiCamera: Camera {
                 }
             }
         }
-        // Poll camera battery status for telemetry.
+        // Poll camera battery status for telemetry (deduplicated).
         call("GET", "/devicestatus/battery") { [weak self] data, status in
             guard let self = self, self.running, status == 200, let data = data,
                   let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return }
             let level = (json["level"] as? String) ?? ""
-            var t = CameraTelemetry()
+            var newPct: Int? = nil
+            var newTxt: String? = nil
             if let num = Int(level.replacingOccurrences(of: "%", with: "")) {
-                t.batteryPercent = num
-                t.batteryLevelText = "\(num)%"
+                newPct = num
+                newTxt = "\(num)%"
             } else if !level.isEmpty {
-                t.batteryLevelText = level.uppercased()
+                newTxt = level.uppercased()
             }
-            self.delegate?.cameraTelemetry(t)
+            if newPct != self.telemetry.batteryPercent || newTxt != self.telemetry.batteryLevelText {
+                self.telemetry.batteryPercent = newPct
+                self.telemetry.batteryLevelText = newTxt
+                self.delegate?.cameraTelemetry(self.telemetry)
+            }
         }
     }
 
     func set(_ setting: Setting, to option: String) {
-        guard let key = keys[setting] else { return }
-        let value: Any = setting == .kelvin ? (Int(option) ?? 5600) as Any : option as Any
-        call("PUT", "/shooting/settings/\(key)", ["value": value]) { [weak self] _, status in
+        guard let resolved = resolvedKeyAndURL(for: setting) else { return }
+        let options = cachedOptions[setting] ?? []
+        let target = options.isEmpty
+            ? option
+            : (VideoFormatHelper.matchOption(desired: option, setting: setting, options: options) ?? option)
+        let value: Any = setting == .kelvin ? (Int(target) ?? 5600) as Any : target as Any
+        call("PUT", "", ["value": value], absoluteURL: resolved.url) { [weak self] _, status in
             if status == 503 {
+                DebugLog.shared.add("CCAPI 503 busy setting \(resolved.key)=\(target)")
                 self?.delegate?.cameraStatus("Camera busy (503) — try \(setting.title) again")
             } else if status != 200 {
+                DebugLog.shared.add("CCAPI refused \(resolved.key)=\(target) status=\(status)")
                 self?.delegate?.cameraStatus("Camera refused \(setting.title) (\(status))")
             }
             self?.refresh()
@@ -201,11 +310,13 @@ final class WiFiCamera: Camera {
                             self.lastRecordingState = on
                             self.delegate?.cameraRecording(on)
                         } else {
+                            DebugLog.shared.add("CCAPI REC retry refused status=\(retryStatus)")
                             self.delegate?.cameraStatus("Record refused (\(retryStatus)): set camera to movie mode")
                         }
                     }
                 }
             } else {
+                DebugLog.shared.add("CCAPI REC refused status=\(status)")
                 self.delegate?.cameraStatus("Record refused (\(status)): set camera to movie mode")
             }
         }
@@ -265,11 +376,13 @@ final class WiFiCamera: Camera {
     func setVideoSystem(_ system: VideoSystem) {
         let val = system == .pal ? "pal" : "ntsc"
         DebugLog.shared.add("WiFi VideoSystem \(val)")
-        call("PUT", "/shooting/settings/videoformat", ["value": val]) { [weak self] _, status in
+        let targetURL = videoSystemEndpoint ?? "\(base)/shooting/settings/videoformat"
+        call("PUT", "", ["value": val], absoluteURL: targetURL) { [weak self] _, status in
             if status >= 200 && status < 300 {
                 self?.delegate?.cameraStatus("Video system: \(system.rawValue)")
                 self?.refresh()
             } else {
+                DebugLog.shared.add("CCAPI VideoSystem refused status=\(status)")
                 self?.delegate?.cameraStatus("Switch \(system.rawValue) in camera menu (\(status))")
             }
         }

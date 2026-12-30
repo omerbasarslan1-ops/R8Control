@@ -56,6 +56,7 @@ final class MediaViewerController: UIViewController, UIPageViewControllerDataSou
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         slideshow?.invalidate()
+        slideshow = nil
     }
 
     override func viewDidLayoutSubviews() {
@@ -100,6 +101,7 @@ final class MediaViewerController: UIViewController, UIPageViewControllerDataSou
 
     private func withFile(_ use: @escaping (URL) -> Void) {
         if let url = (pages.viewControllers?.first as? MediaPage)?.fileURL { use(url); return }
+        caption.text = "Downloading \(items[index].name)…"
         camera.downloadCardMedia(items[index], progress: { _ in }) { [weak self] url, error in
             if let url = url { use(url) } else { self?.caption.text = error ?? "Download failed" }
         }
@@ -135,7 +137,13 @@ private final class MediaPage: UIViewController, UIScrollViewDelegate {
     private let item: CardMediaItem
     private let scroll = UIScrollView()
     private let image = UIImageView()
-    private let spinner = UIActivityIndicatorView(style: .whiteLarge)
+    private let spinner: UIActivityIndicatorView = {
+        let s: UIActivityIndicatorView
+        if #available(iOS 13.0, *) { s = UIActivityIndicatorView(style: .large) }
+        else { s = UIActivityIndicatorView(style: .whiteLarge) }
+        s.color = .white
+        return s
+    }()
     private let play = ActionButton("▶ PLAY") {}
     private let retry = ActionButton("RETRY") {}
     private let status = UILabel()

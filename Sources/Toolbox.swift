@@ -20,8 +20,9 @@ final class ToolboxViewController: UITableViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "Tools"
-        tableView.backgroundColor = UIColor(white: 0.06, alpha: 1)
-        tableView.separatorColor = UIColor(white: 0.2, alpha: 1)
+        navigationController?.navigationBar.tintColor = R8Theme.amber
+        tableView.backgroundColor = R8Theme.canvas
+        tableView.separatorColor = R8Theme.border
         tableView.rowHeight = 60
         navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(close))
     }
@@ -31,12 +32,12 @@ final class ToolboxViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
-        cell.backgroundColor = .clear
+        cell.backgroundColor = R8Theme.surface
         cell.textLabel?.text = items[indexPath.row].title
-        cell.textLabel?.textColor = .white
+        cell.textLabel?.textColor = R8Theme.textPrimary
         cell.textLabel?.font = UIFont.systemFont(ofSize: 16, weight: .semibold)
         cell.detailTextLabel?.text = items[indexPath.row].subtitle
-        cell.detailTextLabel?.textColor = UIColor(white: 0.6, alpha: 1)
+        cell.detailTextLabel?.textColor = R8Theme.textSecondary
         return cell
     }
 
@@ -51,6 +52,7 @@ final class ToolboxViewController: UITableViewController {
     }
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        UISelectionFeedbackGenerator().selectionChanged()
         let item = items[indexPath.row]
         dismiss(animated: true) { item.run() }
     }
@@ -64,7 +66,9 @@ final class TouchLockView: UIView {
         label.text = "🔒 Hold to unlock"
         label.textColor = .white
         label.textAlignment = .center
-        label.backgroundColor = UIColor(white: 0, alpha: 0.6)
+        label.backgroundColor = R8Theme.surface.withAlphaComponent(0.88)
+        label.layer.borderWidth = 1.0 / UIScreen.main.scale
+        label.layer.borderColor = R8Theme.amber.withAlphaComponent(0.6).cgColor
         label.layer.cornerRadius = 16
         label.clipsToBounds = true
         addSubview(label)

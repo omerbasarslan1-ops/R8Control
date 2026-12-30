@@ -71,15 +71,17 @@ final class DebugLogViewController: UIViewController {
         super.viewDidLoad()
         view.backgroundColor = R8Theme.canvas
 
-        titleLabel.text = "LIVE PTP / DEBUG LOG"
+        titleLabel.text = "DEBUG LOG"
         titleLabel.font = UIFont.systemFont(ofSize: 14, weight: .bold)
-        titleLabel.textColor = .white
+        titleLabel.textColor = R8Theme.textPrimary
+        titleLabel.adjustsFontSizeToFitWidth = true
+        titleLabel.minimumScaleFactor = 0.7
 
         copyBtn.onTap = { [weak self] in
             UIPasteboard.general.string = DebugLog.shared.allText()
             self?.titleLabel.text = "COPIED!"
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-                self?.titleLabel.text = "LIVE PTP / DEBUG LOG"
+                self?.titleLabel.text = "DEBUG LOG"
             }
         }
         filterBtn.onTap = { [weak self] in
@@ -92,9 +94,11 @@ final class DebugLogViewController: UIViewController {
         }
         shareBtn.onTap = { [weak self] in
             guard let self = self else { return }
-            let txt = DebugLog.shared.allText()
-            guard !txt.isEmpty else { return }
-            let ac = UIActivityViewController(activityItems: [txt], applicationActivities: nil)
+            let raw = DebugLog.shared.allText()
+            guard !raw.isEmpty else { return }
+            let dev = UIDevice.current
+            let header = "R8 Control build \(UpdateChecker.build) (\(dev.model), iOS \(dev.systemVersion))\n\n"
+            let ac = UIActivityViewController(activityItems: [header + raw], applicationActivities: nil)
             ac.popoverPresentationController?.sourceView = self.shareBtn
             ac.popoverPresentationController?.sourceRect = self.shareBtn.bounds
             self.present(ac, animated: true)
@@ -115,6 +119,12 @@ final class DebugLogViewController: UIViewController {
         view.addSubview(header)
         view.addSubview(textView)
 
+        DebugLog.shared.onUpdate = { [weak self] in self?.reload() }
+        reload()
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
         DebugLog.shared.onUpdate = { [weak self] in self?.reload() }
         reload()
     }
@@ -141,7 +151,7 @@ final class DebugLogViewController: UIViewController {
         let raw = DebugLog.shared.allText()
         let txt: String
         if errorsOnly && !raw.isEmpty {
-            let keys = ["error", "fail", "crash", "busy", "0x2019", "timeout", "disconnect", "refused", "unsupported", "low battery", "below 15%", "overheat"]
+            let keys = ["error", "fail", "crash", "busy", "0x2019", "timeout", "disconnect", "refused", "rejected", "stalled", "503", "404", "unsupported", "low battery", "below 15%", "overheat"]
             let filtered = raw.components(separatedBy: "\n").filter { line in
                 let lc = line.lowercased()
                 return keys.contains { lc.contains($0) }

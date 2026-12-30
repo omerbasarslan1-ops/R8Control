@@ -28,7 +28,8 @@ final class ExternalMonitor {
     func updateFrame(_ image: UIImage, squeeze: CGFloat, flipped: Bool) {
         guard externalWindow != nil else { return }
         imageView.image = image
-        if currentSqueeze != squeeze || currentFlipped != flipped {
+        let prevSize = imageView.image?.size ?? .zero
+        if currentSqueeze != squeeze || currentFlipped != flipped || prevSize != image.size {
             currentSqueeze = squeeze
             currentFlipped = flipped
             layoutImage()
@@ -64,7 +65,16 @@ final class ExternalMonitor {
         guard let root = externalWindow?.rootViewController?.view else { return }
         let b = root.bounds
         imageView.transform = .identity
-        imageView.frame = b
+        guard b.width > 0, b.height > 0 else { return }
+        let imgAspect = (imageView.image?.size.height ?? 0) > 0
+            ? (imageView.image!.size.width / imageView.image!.size.height)
+            : (3.0 / 2.0)
+        let targetAspect = imgAspect * max(1.0, currentSqueeze)
+        var size = CGSize(width: b.width, height: b.width / targetAspect)
+        if size.height > b.height { size = CGSize(width: b.height * targetAspect, height: b.height) }
+        imageView.bounds = CGRect(origin: .zero, size: size)
+        imageView.center = CGPoint(x: b.midX, y: b.midY)
+        imageView.contentMode = .scaleToFill
         imageView.transform = CGAffineTransform(scaleX: currentFlipped ? -1 : 1, y: 1)
     }
 

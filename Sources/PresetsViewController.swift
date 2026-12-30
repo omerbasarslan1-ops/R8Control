@@ -30,7 +30,7 @@ final class PresetsViewController: UIViewController, UITableViewDataSource, UITa
         segment.addTarget(self, action: #selector(filterChanged), for: .valueChanged)
 
         table.backgroundColor = .clear
-        table.separatorColor = UIColor(white: 1, alpha: 0.10)
+        table.separatorColor = R8Theme.border
         table.dataSource = self
         table.delegate = self
         table.rowHeight = 64
@@ -94,13 +94,14 @@ final class PresetsViewController: UIViewController, UITableViewDataSource, UITa
         let p = filtered[indexPath.row]
         cell.backgroundColor = R8Theme.surface
         let bg = UIView()
-        bg.backgroundColor = UIColor(white: 0.18, alpha: 1)
+        bg.backgroundColor = R8Theme.surfaceElevated
         cell.selectedBackgroundView = bg
-        cell.textLabel?.textColor = .white
+        cell.textLabel?.textColor = R8Theme.textPrimary
         cell.textLabel?.font = UIFont.systemFont(ofSize: 15, weight: .semibold)
         cell.textLabel?.text = "\(p.name)   [\(p.category.title)]"
         var details: [String] = []
         if let fps = p.cameraSettings["framerate"] { details.append(fps) }
+        if let isMode = p.cameraSettings["stabilization"] { details.append("IS: \(isMode)") }
         if p.squeeze > 1.01 { details.append(String(format: "%.2gx", p.squeeze)) }
         if p.guideRatio > 0 { details.append(String(format: "%.2f:1", p.guideRatio)) }
         if p.lutName != LUTManager.offName { details.append("LUT: \(p.lutName)") }
@@ -114,6 +115,7 @@ final class PresetsViewController: UIViewController, UITableViewDataSource, UITa
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
+        UISelectionFeedbackGenerator().selectionChanged()
         let p = filtered[indexPath.row]
         onApply?(p)
         dismiss(animated: true)

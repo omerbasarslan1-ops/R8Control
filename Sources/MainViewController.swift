@@ -75,6 +75,20 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     private var lutButton: ActionButton!
     private var focusPullButton: ActionButton!
     private var autoButton: ActionButton!
+    private var audioVUButton: ActionButton!
+    private var sysToolButton: ActionButton!
+    private var timelapseButton: ActionButton!
+    private var peakingToolButton: ActionButton!
+    private var falseColorToolButton: ActionButton!
+    private var monoToolButton: ActionButton!
+    private var histogramToolButton: ActionButton!
+    private var waveformToolButton: ActionButton!
+    private var vectorscopeToolButton: ActionButton!
+    private var zebraToolButton: ActionButton!
+    private var crosshairToolButton: ActionButton!
+    private var guideToolButton: ActionButton!
+    private var gridToolButton: ActionButton!
+    private var desqzToolButton: ActionButton!
     private var showFocusPull = false
     private var hidden = false
     private var squeeze: CGFloat = 1
@@ -312,7 +326,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
             s.haptic.impactOccurred()
             s.camera?.setRecording(!s.recording)
         }
-        recordButton.setTitleColor(UIColor(red: 1.0, green: 0.28, blue: 0.28, alpha: 1), for: .normal)
+        recordButton.isTally = true
 
         focusPullButton = ActionButton("PULL\nA↔B") { [weak self] in
             guard let self = self else { return }
@@ -787,7 +801,8 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         if processing { return }
         processing = true
         let a = assists
-        let width = UIDevice.current.userInterfaceIdiom == .pad ? 640 : 960
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        let width = a.needsPixels ? (isPad ? 640 : 720) : 960
         work.async {
             let source = UIImage(data: jpeg)?.cgImage
             let result = source.map { Imaging.process($0, a, maxWidth: width) }
@@ -911,7 +926,12 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         hudLeftRail.itemSize = CGSize(width: railW - 8, height: isPad ? 52 : 44)
         hudRightRail.itemSize = CGSize(width: railW - 8, height: isPad ? 52 : 44)
         // Rails stay at the edges; only buttons beside the notch step inward around it.
-        let orientation = UIApplication.shared.statusBarOrientation
+        let orientation: UIInterfaceOrientation
+        if #available(iOS 13.0, *), let sceneOrient = view.window?.windowScene?.interfaceOrientation {
+            orientation = sceneOrient
+        } else {
+            orientation = UIApplication.shared.statusBarOrientation
+        }
         let notchLeft = orientation == .landscapeRight
         let inset = notchLeft ? view.safeAreaInsets.left : view.safeAreaInsets.right
         let shift: CGFloat = (!isPad && inset >= 44 && orientation.isLandscape) ? inset - 6 : 0
@@ -1171,6 +1191,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     }
 
     private func setEditingLayout(_ on: Bool) {
+        guard on != editingLayout else { return }
         editingLayout = on
         settingsBar.isEditingOrder = on
         tools.isEditingOrder = on
@@ -1344,7 +1365,19 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         audioTimer = nil
         audioRecorder?.stop()
         audioRecorder = nil
+        audioVUButton?.isOn = false
         setAnimatedVisibility(audioVU, visible: false)
+    }
+
+    func cancelAllTimers() {
+        pro.shootTimer?.invalidate()
+        pro.shootTimer = nil
+        pro.recStop?.cancel()
+        pro.recStop = nil
+        interval?.invalidate()
+        interval = nil
+        timelapseButton?.setTitle("TIMELAPSE\nOFF", for: .normal)
+        timelapseButton?.isOn = false
     }
 
     // MARK: Side-Panel HUD Rails & LUT Split
@@ -1354,15 +1387,15 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
             s.haptic.impactOccurred()
             s.camera?.setRecording(!s.recording)
         }
-        hudRecBtn.setTitleColor(UIColor(red: 1.0, green: 0.28, blue: 0.28, alpha: 1), for: .normal)
-        hudFpsBtn = ActionButton("FPS\n--") { [weak self] in self?.openSettingAndPrompt(.framerate) }
+        hudRecBtn.isTally = true
+        hudFpsBtn = ActionButton("4K/FPS\n--") { [weak self] in self?.presentVideoFormatSheet() }
         hudSysBtn = ActionButton("SYS\nNTSC") { [weak self] in
             guard let self = self else { return }
             self.videoSystem = (self.videoSystem == .ntsc) ? .pal : .ntsc
             self.camera?.setVideoSystem(self.videoSystem)
             self.refreshHUDRailLabels()
         }
-        hudISBtn = ActionButton("AF OP\n--") { [weak self] in self?.openSettingAndPrompt(.afOperation) }
+        hudISBtn = ActionButton("IS\n--") { [weak self] in self?.handleISTap() }
         let hudSettingsBtn = ActionButton("⚙\nSET") { [weak self] in self?.presentSettings() }
         hudLeftRail.buttons = [hudRecBtn, hudFpsBtn, hudSysBtn, hudISBtn, hudSettingsBtn]
 
@@ -1390,15 +1423,58 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         guard hudRecBtn != nil else { return }
         hudRecBtn.setTitle(recording ? "■ STOP" : "● REC", for: .normal)
         hudRecBtn.isOn = recording
-        hudFpsBtn.setTitle("FPS\n\(states[.framerate]?.current ?? "--")", for: .normal)
+        let rawFPS = states[.framerate]?.current ?? "--"
+        let shortFPS = rawFPS == "--" ? "--" : VideoFormatHelper.parse(rawFPS).shortLabel
+        hudFpsBtn.setTitle("FMT\n\(shortFPS)", for: .normal)
         hudSysBtn.setTitle("SYS\n\(videoSystem.rawValue)", for: .normal)
-        hudISBtn.setTitle("AF OP\n\(states[.afOperation]?.current ?? "--")", for: .normal)
+        let rawIS = states[.stabilization]?.current ?? "--"
+        let shortIS = rawIS == "--" ? "--" : VideoFormatHelper.normalizeIS(rawIS)
+        hudISBtn.setTitle("IS\n\(shortIS)", for: .normal)
+        hudISBtn.isOn = (shortIS == "ON" || shortIS == "ENH" || shortIS == "HIGH")
         hudShutterBtn.setTitle("SS\n\(states[.shutter]?.current ?? "--")", for: .normal)
         hudIrisBtn.setTitle("IRIS\n\(states[.aperture]?.current ?? "--")", for: .normal)
         hudIsoBtn.setTitle("ISO\n\(states[.iso]?.current ?? "--")", for: .normal)
         let lutShort = assists.lutName.count > 6 ? String(assists.lutName.prefix(6)) : assists.lutName
         hudLutBtn.setTitle("LUT\n\(lutShort)", for: .normal)
         hudLutBtn.isOn = assists.hasLUT
+    }
+
+    private func isUSBOrPTPIPConnection() -> Bool {
+        if #available(iOS 15.2, *) { return camera is USBCamera }
+        return false
+    }
+
+    private func handleISTap() {
+        let options = states[.stabilization]?.options ?? []
+        if options.isEmpty {
+            if isUSBOrPTPIPConnection() { presentPropInspector() }
+            else { presentVideoFormatSheet() }
+            return
+        }
+        openSettingAndPrompt(.stabilization)
+    }
+
+    func presentVideoFormatSheet() {
+        let vc = VideoFormatSheetViewController(
+            isUSBOrPTPIP: isUSBOrPTPIPConnection(),
+            currentFramerate: { [weak self] in self?.states[.framerate] },
+            currentIS: { [weak self] in self?.states[.stabilization] },
+            currentShutters: { [weak self] in self?.states[.shutter]?.options ?? [] },
+            onSelectFramerate: { [weak self] opt in self?.camera?.set(.framerate, to: opt) },
+            onSelectIS: { [weak self] opt in self?.camera?.set(.stabilization, to: opt) },
+            onSelectShutter: { [weak self] opt in self?.camera?.set(.shutter, to: opt) },
+            onOpenMapper: { [weak self] in self?.presentPropInspector() }
+        )
+        let nav = UINavigationController(rootViewController: vc)
+        nav.modalPresentationStyle = .formSheet
+        present(nav, animated: true)
+    }
+
+    func presentPropInspector() {
+        let vc = PropInspectorViewController()
+        let nav = UINavigationController(rootViewController: vc)
+        nav.modalPresentationStyle = .formSheet
+        present(nav, animated: true)
     }
 
     private func openSettingAndPrompt(_ s: Setting) {
@@ -1545,7 +1621,9 @@ extension MainViewController {
         label.backgroundColor = R8Theme.amber.withAlphaComponent(0.96)
         label.layer.cornerRadius = 16
         label.clipsToBounds = true
-        label.frame = CGRect(x: view.bounds.midX - 130, y: view.safeAreaInsets.top + 44, width: 260, height: 32)
+        let maxW = max(180, view.bounds.width - 32)
+        let neededW = min(maxW, max(220, ceil(label.intrinsicContentSize.width) + 28))
+        label.frame = CGRect(x: view.bounds.midX - neededW / 2, y: view.safeAreaInsets.top + 44, width: neededW, height: 32)
         view.addSubview(label)
         UINotificationFeedbackGenerator().notificationOccurred(.warning)
         UIView.animate(withDuration: 0.3, delay: 4, options: [], animations: { label.alpha = 0 }) { _ in label.removeFromSuperview() }

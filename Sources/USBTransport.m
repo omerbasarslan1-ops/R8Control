@@ -249,7 +249,13 @@ API_AVAILABLE(ios(15.2))
         self.camera = nil;
         [self.filesById removeAllObjects];
         [self.thumbCallbacks removeAllObjects];
-    self.activeThumbs = 0;
+        NSError *unplugErr = [NSError errorWithDomain:@"usb" code:3 userInfo:@{NSLocalizedDescriptionKey: @"Camera unplugged"}];
+        NSArray *pendingDownloads = [self.downloadCallbacks allValues];
+        [self.downloadCallbacks removeAllObjects];
+        for (void (^cb)(NSURL * _Nullable, NSError * _Nullable) in pendingDownloads) {
+            cb(nil, unplugErr);
+        }
+        self.activeThumbs = 0;
         if (self.onLost) self.onLost(@"Camera unplugged");
     });
 }

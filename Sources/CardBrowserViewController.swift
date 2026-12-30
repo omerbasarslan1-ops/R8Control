@@ -14,7 +14,13 @@ final class CardBrowserViewController: UIViewController, UICollectionViewDataSou
     private let refreshButton = ActionButton("REFRESH") {}
     private let segment = UISegmentedControl(items: ["ALL", "PHOTOS", "VIDEOS"])
     private let messageLabel = UILabel()
-    private let spinner = UIActivityIndicatorView(style: .white)
+    private let spinner: UIActivityIndicatorView = {
+        let s: UIActivityIndicatorView
+        if #available(iOS 13.0, *) { s = UIActivityIndicatorView(style: .medium) }
+        else { s = UIActivityIndicatorView(style: .white) }
+        s.color = .white
+        return s
+    }()
     private let progressBar = UIProgressView(progressViewStyle: .bar)
     private var collection: UICollectionView!
 
@@ -218,10 +224,10 @@ private final class MediaCell: UICollectionViewCell {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        backgroundColor = UIColor(white: 0.11, alpha: 1)
+        backgroundColor = R8Theme.surface
         layer.cornerRadius = 12
         layer.borderWidth = 1
-        layer.borderColor = UIColor(white: 1, alpha: 0.12).cgColor
+        layer.borderColor = R8Theme.border.cgColor
         clipsToBounds = true
         if #available(iOS 13.0, *) { layer.cornerCurve = .continuous }
 
@@ -259,7 +265,7 @@ private final class MediaCell: UICollectionViewCell {
         nameLabel.text = item.name
         badge.text = item.isVideo ? "▶ VIDEO" : "PHOTO"
         badge.backgroundColor = item.isVideo
-            ? UIColor(red: 1.0, green: 0.62, blue: 0.16, alpha: 0.95)
+            ? R8Theme.amber.withAlphaComponent(0.95)
             : UIColor(white: 0, alpha: 0.7)
         badge.textColor = item.isVideo ? .black : .white
     }

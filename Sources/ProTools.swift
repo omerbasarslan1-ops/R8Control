@@ -22,9 +22,19 @@ extension MainViewController {
                 self.view.addSubview(TouchLockView(frame: self.view.bounds))
             },
             ToolItem(title: "Exposure meter", subtitle: "Average, centre and clipping of the preview") { [weak self] in self?.toggleMeter() },
+            ToolItem(title: "4K / FHD / FPS / IS", subtitle: "Switch resolution, frame rate, IS & 180° shutter") { [weak self] in
+                self?.presentVideoFormatSheet()
+            },
+            ToolItem(title: "IS / 4K / FPS Auto-Map", subtitle: "Live 0xD1xx USB/PTP-IP opcode discovery") { [weak self] in
+                self?.presentPropInspector()
+            },
             ToolItem(title: "180° shutter", subtitle: "Pick your frame rate, sets the matching shutter") { [weak self] in
-                self?.choose("Frame rate", [("24 fps", "1/50"), ("25 fps", "1/50"), ("30 fps", "1/60"), ("50 fps", "1/100"), ("60 fps", "1/125")]) { value in
-                    self?.camera?.set(.shutter, to: value)
+                self?.choose("Frame rate", [("24 fps", 24.0), ("25 fps", 25.0), ("30 fps", 30.0), ("50 fps", 50.0), ("60 fps", 60.0), ("100 fps", 100.0), ("120 fps", 120.0)]) { fpsVal in
+                    let shutters = self?.states[.shutter]?.options ?? []
+                    if let target = VideoFormatHelper.shutter180Option(for: fpsVal, available: shutters) {
+                        self?.camera?.set(.shutter, to: target)
+                        self?.status.text = "180° shutter → \(target)"
+                    }
                 }
             },
             ToolItem(title: "Exposure bracket", subtitle: "Three photos: darker, normal, brighter (EV)") { [weak self] in self?.bracket() },

@@ -3,12 +3,35 @@ import UIKit
 final class ActionButton: UIButton {
     var itemID: String = ""
     var onTap: (() -> Void)?
+    var isTally = false {
+        didSet { applyStyle(animated: false) }
+    }
     var isOn = false {
-        didSet {
-            UIView.animate(withDuration: 0.16, delay: 0, options: [.allowUserInteraction, .curveEaseOut], animations: {
-                self.backgroundColor = self.isOn ? R8Theme.amber : R8Theme.surfaceElevated.withAlphaComponent(0.90)
-                self.layer.borderColor = self.isOn ? UIColor(white: 1, alpha: 0.42).cgColor : R8Theme.border.cgColor
-            }, completion: nil)
+        didSet { applyStyle(animated: true) }
+    }
+
+    private func applyStyle(animated: Bool) {
+        let bg: UIColor
+        let border: CGColor
+        let text: UIColor
+        if isTally {
+            bg = isOn ? R8Theme.tallyRed : R8Theme.surfaceElevated.withAlphaComponent(0.90)
+            border = (isOn ? UIColor(white: 1, alpha: 0.45) : R8Theme.tallyRed.withAlphaComponent(0.45)).cgColor
+            text = isOn ? .white : R8Theme.tallyRed
+        } else {
+            bg = isOn ? R8Theme.amber : R8Theme.surfaceElevated.withAlphaComponent(0.90)
+            border = (isOn ? UIColor(white: 1, alpha: 0.42) : R8Theme.border).cgColor
+            text = isOn ? .black : R8Theme.textPrimary
+        }
+        let apply = {
+            self.backgroundColor = bg
+            self.layer.borderColor = border
+            self.setTitleColor(text, for: .normal)
+        }
+        if animated {
+            UIView.animate(withDuration: 0.16, delay: 0, options: [.allowUserInteraction, .curveEaseOut], animations: apply, completion: nil)
+        } else {
+            apply()
         }
     }
 
@@ -396,7 +419,7 @@ final class FocusReticleView: UIView {
         isUserInteractionEnabled = false
         alpha = 0
         shape.fillColor = UIColor.clear.cgColor
-        shape.strokeColor = UIColor(red: 0.25, green: 0.92, blue: 0.50, alpha: 1.0).cgColor
+        shape.strokeColor = R8Theme.okGreen.cgColor
         shape.lineWidth = 2.2
         shape.lineCap = .round
         shape.lineJoin = .round
@@ -426,13 +449,13 @@ final class FocusReticleView: UIView {
         layer.removeAllAnimations()
         center = point
         alpha = 1
-        shape.strokeColor = UIColor(red: 1.0, green: 0.78, blue: 0.20, alpha: 1.0).cgColor
+        shape.strokeColor = R8Theme.amber.cgColor
         transform = CGAffineTransform(scaleX: 1.38, y: 1.38)
         UIView.animate(withDuration: 0.26, delay: 0, usingSpringWithDamping: 0.68, initialSpringVelocity: 0.9,
                        options: [.allowUserInteraction], animations: {
             self.transform = .identity
         }) { _ in
-            self.shape.strokeColor = UIColor(red: 0.25, green: 0.92, blue: 0.50, alpha: 1.0).cgColor
+            self.shape.strokeColor = R8Theme.okGreen.cgColor
         }
         let work = DispatchWorkItem { [weak self] in
             UIView.animate(withDuration: 0.35, animations: { self?.alpha = 0 })
@@ -450,7 +473,7 @@ final class RecordingPillView: UIView {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        backgroundColor = UIColor(red: 0.85, green: 0.12, blue: 0.14, alpha: 0.92)
+        backgroundColor = R8Theme.tallyRed.withAlphaComponent(0.94)
         layer.cornerRadius = 11
         if #available(iOS 13.0, *) { layer.cornerCurve = .continuous }
         dot.backgroundColor = .white
@@ -547,7 +570,7 @@ final class FocusPullBar: UIView {
             self.btnSpeed.setTitle("SPD\n\(self.speeds[self.speedIndex])", for: .normal)
             self.onSpeedChange?(self.speedIndex)
         }
-        btnStop.setTitleColor(UIColor(red: 1.0, green: 0.35, blue: 0.35, alpha: 1), for: .normal)
+        btnStop.setTitleColor(R8Theme.tallyRed, for: .normal)
 
         [info, progress, btnSetA, btnSetB, btnGoA, btnGoB, btnSpeed, btnStop, btnReset].forEach { addSubview($0) }
     }
@@ -739,8 +762,8 @@ final class AudioVUMeterView: UIView {
     }
 
     private func color(for level: CGFloat) -> UIColor {
-        if level > 0.88 { return UIColor(red: 0.95, green: 0.20, blue: 0.20, alpha: 0.95) }
-        if level > 0.68 { return UIColor(red: 0.98, green: 0.82, blue: 0.18, alpha: 0.95) }
-        return UIColor(red: 0.22, green: 0.90, blue: 0.44, alpha: 0.95)
+        if level > 0.88 { return R8Theme.tallyRed.withAlphaComponent(0.95) }
+        if level > 0.68 { return R8Theme.amber.withAlphaComponent(0.95) }
+        return R8Theme.okGreen.withAlphaComponent(0.95)
     }
 }

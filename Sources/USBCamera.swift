@@ -47,19 +47,30 @@ final class USBCamera: Camera {
         }
     }
 
-    private let props: [Setting: UInt32] = [
-        .aperture: 0xD101,
-        .shutter: 0xD102,
-        .iso: 0xD103,
-        .ev: 0xD104,
-        .wb: 0xD109,
-        .kelvin: 0xD10A,
-        .framerate: 0xD1BB, // PTP_DPC_CANON_EOS_MovSize
-        .driveMode: 0xD106, // PTP_DPC_CANON_EOS_DriveMode
-        .meteringMode: 0xD107, // PTP_DPC_CANON_EOS_MeteringMode
-        .afOperation: 0xD108, // PTP_DPC_CANON_EOS_FocusMode
-        .pictureStyle: 0xD110 // PTP_DPC_CANON_EOS_PictureStyle
-    ]
+    private var props: [Setting: UInt32] {
+        var map: [Setting: UInt32] = [
+            .aperture: 0xD101,
+            .shutter: 0xD102,
+            .iso: 0xD103,
+            .ev: 0xD104,
+            .wb: 0xD109,
+            .kelvin: 0xD10A,
+            .framerate: CanonMovieRegistry.shared.boundProp(for: .framerate) ?? CanonMovieRegistry.defaultFramerateProp,
+            .driveMode: 0xD106, // PTP_DPC_CANON_EOS_DriveMode
+            .meteringMode: 0xD107, // PTP_DPC_CANON_EOS_MeteringMode
+            .afOperation: 0xD108, // PTP_DPC_CANON_EOS_FocusMode
+            .pictureStyle: 0xD110 // PTP_DPC_CANON_EOS_PictureStyle
+        ]
+        if let isProp = CanonMovieRegistry.shared.boundProp(for: .stabilization) {
+            map[.stabilization] = isProp
+        }
+        return map
+    }
+    private var didStop = false
+    static var keepCameraScreenOn: Bool {
+        get { return UserDefaults.standard.bool(forKey: "r8.usb.keepScreenOn") }
+        set { UserDefaults.standard.set(newValue, forKey: "r8.usb.keepScreenOn") }
+    }
     private let captureTargetProp: UInt32 = 0xD11C
     private let outputDeviceProp: UInt32 = 0xD1B0
     private let recordProp: UInt32 = 0xD1B8
@@ -123,6 +134,10 @@ final class USBCamera: Camera {
         criticalInFlight = false
         nextFrameScheduled = false
         delegate?.cameraRecording(false)
+        didStop = false
+        CanonMovieRegistry.shared.onBindingChanged = { [weak self] in
+            self?.syncDynamicBindings()
+        }
         delegate?.cameraStatus(usb is PTPIPTransport ? "Wi-Fi: connecting…" : "USB: plug in the camera and turn it on")
         usb.onReady = { [weak self] name in self?.begin(name) }
         usb.onMediaChanged = { [weak self] in self?.onCardMediaUpdated?() }
@@ -135,8 +150,15 @@ final class USBCamera: Camera {
         usb.start()
     }
 
+    private func stopTransportOnce() {
+        guard !didStop else { return }
+        didStop = true
+        usb.stop()
+    }
+
     func disconnect() {
-        guard running else { usb.stop(); return }
+        CanonMovieRegistry.shared.onBindingChanged = nil
+        guard running else { stopTransportOnce(); return }
         running = false
         liveViewPaused = false
         criticalInFlight = false
@@ -147,9 +169,22 @@ final class USBCamera: Camera {
         lastRecordingState = false
         delegate?.cameraRecording(false)
         setProp(outputDeviceProp, 0)
-        send(Op.remoteMode, [0], highPriority: true, retries: 1) { _, _ in self.usb.stop() }
+        send(Op.remoteMode, [0], highPriority: true, retries: 1) { _, _ in self.stopTransportOnce() }
         // Stop even if that reply never arrives; this also keeps self alive until then.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.usb.stop() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.stopTransportOnce() }
+    }
+
+    func applyOutputDevicePreference() {
+        guard running else { return }
+        let mode: UInt32 = USBCamera.keepCameraScreenOn ? 3 : 2
+        setProp(outputDeviceProp, mode) { [weak self] ok, code in
+            if ok {
+                self?.delegate?.cameraStatus(mode == 3 ? "Output: Camera + Monitor" : "Output: Monitor only")
+            } else {
+                DebugLog.shared.add("OutputDevice 0xD1B0=\(mode) refused: \(PTPCode.describe(code))")
+                self?.delegate?.cameraStatus("Camera refused output mode \(mode) (\(PTPCode.describe(code)))")
+            }
+        }
     }
 
     private func resetState() {
@@ -186,7 +221,8 @@ final class USBCamera: Camera {
         // Ensure stills/movies default to the SD card rather than host RAM when supported.
         setProp(captureTargetProp, 1) { _, _ in }
         pollEvents()
-        setProp(outputDeviceProp, 2)
+        let lvTarget: UInt32 = USBCamera.keepCameraScreenOn ? 3 : 2
+        setProp(outputDeviceProp, lvTarget)
         scheduleNextFrame(after: 0.15)
     }
 
@@ -248,7 +284,7 @@ final class USBCamera: Camera {
             let code = response.count >= 8 ? response.le16(6) : 0
 
             if let error = error {
-                self.delegate?.cameraStatus("USB: \(error.localizedDescription)")
+                self.delegate?.cameraStatus("\(self.link): \(error.localizedDescription)")
             }
 
             // Automatic exponential backoff retry when camera reports DeviceBusy (0x2019).
@@ -257,7 +293,7 @@ final class USBCamera: Camera {
                 DebugLog.shared.add(String(format: "USB BUSY 0x2019 op=0x%04X retriesLeft=%d", r.code, r.retriesLeft))
                 if r.retriesLeft > 0 {
                     r.retriesLeft -= 1
-                    // Exponential backoff: 0.08, 0.16, 0.32, then capped at 0.6 s.
+                    // Exponential backoff: 0.16, 0.32, 0.64, then capped at 1.0 s.
                     let delay = min(1.0, 0.16 * pow(2.0, Double(r.attempts)))
                     r.attempts += 1
                     DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
@@ -430,8 +466,11 @@ final class USBCamera: Camera {
                     } else if prop == captureTargetProp {
                         captureTargetCurrent = value
                     } else if prop == availableShotsProp {
-                        telemetry.remainingShots = Int(value)
-                        delegate?.cameraTelemetry(telemetry)
+                        let shots = Int(value)
+                        if telemetry.remainingShots != shots {
+                            telemetry.remainingShots = shots
+                            delegate?.cameraTelemetry(telemetry)
+                        }
                     } else if prop == 0xD1D8 {
                         // Four ASCII bytes, little-endian (0x34324652 is "RF24").
                         var bytes: [UInt8] = []
@@ -440,8 +479,11 @@ final class USBCamera: Camera {
                             let byte = UInt8(truncatingIfNeeded: value >> shift)
                             if byte > 32 && byte < 127 { bytes.append(byte) }
                         }
-                        telemetry.lens = bytes.isEmpty ? nil : String(bytes: bytes, encoding: .ascii)
-                        delegate?.cameraTelemetry(telemetry)
+                        let lensName = bytes.isEmpty ? nil : String(bytes: bytes, encoding: .ascii)
+                        if telemetry.lens != lensName {
+                            telemetry.lens = lensName
+                            delegate?.cameraTelemetry(telemetry)
+                        }
                     } else if prop == batteryProp {
                         let txt: String
                         switch value {
@@ -449,26 +491,31 @@ final class USBCamera: Camera {
                         case 1: txt = "33%"
                         case 2: txt = "66%"
                         case 3: txt = "FULL"
-                        case 4...: txt = "\(min(100, Int(value)))%"
-                        default: txt = "--"
+                        case 4...100: txt = "\(Int(value))%"
+                        default: txt = "EXT"
                         }
                         if telemetry.batteryLevelText != txt {
                             telemetry.batteryLevelText = txt
                             telemetry.batteryPercent = (value >= 4 && value <= 100) ? Int(value) : nil
                             delegate?.cameraTelemetry(telemetry)
-                            DebugLog.shared.add("USB battery (0xD111) raw=\(value) -> \(txt)")
+                            DebugLog.shared.add("\(link) battery (0xD111) raw=\(value) -> \(txt)")
                         }
-                    } else if prop == 0xD1BB || prop == 0xD1BE || (prop >= 0xD1B0 && prop <= 0xD1FF && prop != recordProp && prop != outputDeviceProp) {
-                        DebugLog.shared.add(String(format: "USB prop 0x%04X = 0x%X (%u)", prop, value, value))
+                    } else if prop >= 0xD1B0 && prop <= 0xD1FF && prop != recordProp && prop != outputDeviceProp {
+                        CanonMovieRegistry.shared.recordValue(propID: prop, value: value)
                     }
                     for (s, p) in props where p == prop { current[s] = value; changed.insert(s) }
                 } else if type == 0xC18A, size >= 20 {
                     let count = Int(d.le32(offset + 16))
-                    if count > 0, count < 512, 20 + count * 4 <= size {
+                    if count == 0 {
+                        if prop >= 0xD1B0 && prop <= 0xD1FF && prop != recordProp && prop != outputDeviceProp {
+                            CanonMovieRegistry.shared.recordList(propID: prop, values: [])
+                        }
+                        for (s, p) in props where p == prop { available[s] = []; changed.insert(s) }
+                    } else if count > 0, count < 512, 20 + count * 4 <= size {
                         let values = (0..<count).map { d.le32(offset + 20 + $0 * 4) }
                         if prop == captureTargetProp { captureTargetAvailable = values }
-                        if prop == 0xD1BB || prop == 0xD1BE {
-                            DebugLog.shared.add(String(format: "USB list 0x%04X count=%d", prop, count))
+                        if prop >= 0xD1B0 && prop <= 0xD1FF && prop != recordProp && prop != outputDeviceProp {
+                            CanonMovieRegistry.shared.recordList(propID: prop, values: values)
                         }
                         for (s, p) in props where p == prop { available[s] = values; changed.insert(s) }
                     }
@@ -477,6 +524,20 @@ final class USBCamera: Camera {
             offset += size
         }
         for s in changed { publish(s) }
+    }
+
+    private func syncDynamicBindings() {
+        for s in [Setting.framerate, Setting.stabilization] {
+            if let prop = props[s], let rec = CanonMovieRegistry.shared.record(for: prop) {
+                current[s] = rec.currentValue
+                available[s] = rec.availableValues
+                publish(s)
+            } else {
+                current[s] = nil
+                available[s] = []
+                publish(s)
+            }
+        }
     }
 
     private func publish(_ s: Setting) {
@@ -490,8 +551,15 @@ final class USBCamera: Camera {
     func set(_ setting: Setting, to option: String) {
         var values = available[setting] ?? []
         if setting == .kelvin, values.isEmpty { values = stride(from: 2500, through: 10000, by: 100).map { UInt32($0) } }
-        guard let prop = props[setting],
-              let raw = values.first(where: { CanonValues.name(setting, $0) == option }) else { return }
+        guard let prop = props[setting] else {
+            if setting == .stabilization {
+                delegate?.cameraStatus("IS unbound — open 4K/FPS/IS Auto-Map in Settings")
+            }
+            return
+        }
+        let names = values.map { CanonValues.name(setting, $0) }
+        let resolvedName = VideoFormatHelper.matchOption(desired: option, setting: setting, options: names) ?? option
+        guard let raw = values.first(where: { CanonValues.name(setting, $0) == resolvedName }) else { return }
         // Skip the write if the camera already reports this value and nothing is pending.
         if current[setting] == raw, latestWrite[prop] == nil {
             publish(setting)
@@ -623,6 +691,10 @@ final class USBCamera: Camera {
     }
 
     func listCardMedia(_ done: @escaping ([CardMediaItem], String?) -> Void) {
+        if usb is PTPIPTransport {
+            done([], "Card browser is USB-only on PTP/IP. Connect via USB or CCAPI to browse SD card.")
+            return
+        }
         let raw = usb.mediaFileDescriptors()
         let items: [CardMediaItem] = raw.compactMap { d in
             guard let id = d["id"] as? String,
@@ -701,6 +773,7 @@ enum CanonValues {
             let signed = Int(Int8(bitPattern: UInt8(v & 0xFF)))
             return String(format: "%+.1f", Double(signed) / 8)
         case .framerate:
+            if let custom = CanonMovieRegistry.shared.customLabel(for: .framerate, raw: v) { return custom }
             let names: [UInt32: String] = [
                 0: "4K 24p", 1: "4K 25p", 2: "4K 30p", 3: "4K 50p", 4: "4K 60p",
                 5: "FHD 24p", 6: "FHD 25p", 7: "FHD 30p", 8: "FHD 50p", 9: "FHD 60p",
@@ -709,7 +782,8 @@ enum CanonValues {
             ]
             return names[v] ?? String(format: "M-%X", v)
         case .stabilization:
-            let modes: [UInt32: String] = [0: "OFF", 1: "ON", 2: "ENH"]
+            if let custom = CanonMovieRegistry.shared.customLabel(for: .stabilization, raw: v) { return custom }
+            let modes: [UInt32: String] = [0: "OFF", 1: "ON", 2: "ENH", 3: "HIGH"]
             return modes[v] ?? "IS-\(v)"
         case .driveMode:
             let d: [UInt32: String] = [0: "Single", 1: "Cont", 4: "Low", 5: "High", 6: "High+", 0x10: "Self 10s", 0x11: "Self 2s"]

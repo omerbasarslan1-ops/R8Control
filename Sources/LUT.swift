@@ -362,7 +362,7 @@ final class LUTStudioViewController: UIViewController, UICollectionViewDataSourc
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = UIColor(white: 0.07, alpha: 1)
+        view.backgroundColor = R8Theme.canvas
         LUTManager.shared.reloadList()
         luts = LUTManager.shared.availableLUTs
 
@@ -394,13 +394,13 @@ final class LUTStudioViewController: UIViewController, UICollectionViewDataSourc
         deleteBtn.isHidden = !LUTManager.shared.isCustomLUT(selectedName)
 
         sliderLabel.font = UIFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
-        sliderLabel.textColor = UIColor(white: 0.85, alpha: 1)
+        sliderLabel.textColor = R8Theme.textPrimary
         sliderLabel.text = "INTENSITY: \(Int(intensity * 100))%"
 
         slider.minimumValue = 0
         slider.maximumValue = 1
         slider.value = intensity
-        slider.minimumTrackTintColor = UIColor(red: 1.0, green: 0.56, blue: 0.10, alpha: 1)
+        slider.minimumTrackTintColor = R8Theme.amber
         slider.addTarget(self, action: #selector(sliderChanged), for: .valueChanged)
 
         let layout = UICollectionViewFlowLayout()
@@ -473,6 +473,7 @@ final class LUTStudioViewController: UIViewController, UICollectionViewDataSourc
         guard indexPath.item >= 0, indexPath.item < luts.count else { return }
         selectedName = luts[indexPath.item]
         deleteBtn.isHidden = !LUTManager.shared.isCustomLUT(selectedName)
+        UISelectionFeedbackGenerator().selectionChanged()
         onSelect?(selectedName)
         collectionView.reloadData()
     }
@@ -485,13 +486,14 @@ private final class LUTCell: UICollectionViewCell {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        backgroundColor = UIColor(white: 0.14, alpha: 1)
+        backgroundColor = R8Theme.surface
         layer.cornerRadius = 10
-        layer.borderColor = UIColor(red: 1.0, green: 0.56, blue: 0.10, alpha: 1).cgColor
+        if #available(iOS 13.0, *) { layer.cornerCurve = .continuous }
+        layer.borderColor = R8Theme.amber.cgColor
         clipsToBounds = true
         preview.contentMode = .scaleAspectFill
         preview.clipsToBounds = true
-        preview.backgroundColor = UIColor(white: 0.18, alpha: 1)
+        preview.backgroundColor = R8Theme.surfaceElevated
         label.font = UIFont.systemFont(ofSize: 11, weight: .bold)
         label.textColor = .white
         label.backgroundColor = UIColor(white: 0, alpha: 0.65)
@@ -510,7 +512,8 @@ private final class LUTCell: UICollectionViewCell {
     func configure(name: String, selected: Bool, image: UIImage?) {
         label.text = name
         preview.image = image
-        layer.borderWidth = selected ? 2.5 : 0
+        layer.borderColor = (selected ? R8Theme.amber : R8Theme.border).cgColor
+        layer.borderWidth = selected ? 2.5 : (1.0 / UIScreen.main.scale)
     }
 
     func setPreview(_ image: UIImage) {

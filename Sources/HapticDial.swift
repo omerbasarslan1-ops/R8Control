@@ -37,16 +37,16 @@ final class HapticDialOverlay: UIView, UIScrollViewDelegate {
         bgView.addGestureRecognizer(tapBg)
         addSubview(bgView)
 
-        card.backgroundColor = UIColor(white: 0.06, alpha: 0.92)
+        card.backgroundColor = R8Theme.surface.withAlphaComponent(0.96)
         card.layer.cornerRadius = 22
         card.layer.borderWidth = 1
-        card.layer.borderColor = UIColor(white: 1, alpha: 0.16).cgColor
+        card.layer.borderColor = R8Theme.borderStrong.cgColor
         if #available(iOS 13.0, *) { card.layer.cornerCurve = .continuous }
         card.clipsToBounds = true
         addSubview(card)
 
         titleLabel.font = UIFont.systemFont(ofSize: 11, weight: .heavy)
-        titleLabel.textColor = UIColor(white: 0.62, alpha: 1)
+        titleLabel.textColor = R8Theme.textSecondary
         titleLabel.textAlignment = .left
         card.addSubview(titleLabel)
 
@@ -80,7 +80,7 @@ final class HapticDialOverlay: UIView, UIScrollViewDelegate {
         card.addSubview(needle)
 
         hintLabel.font = UIFont.systemFont(ofSize: 10, weight: .semibold)
-        hintLabel.textColor = UIColor(white: 0.48, alpha: 1)
+        hintLabel.textColor = R8Theme.textSecondary
         hintLabel.textAlignment = .center
         hintLabel.text = "SLIDE TO ADJUST"
         card.addSubview(hintLabel)
@@ -170,7 +170,7 @@ final class HapticDialOverlay: UIView, UIScrollViewDelegate {
                 let lbl = UILabel()
                 lbl.text = options[i]
                 lbl.font = UIFont.monospacedDigitSystemFont(ofSize: 9, weight: .semibold)
-                lbl.textColor = UIColor(white: 0.62, alpha: 1)
+                lbl.textColor = R8Theme.textSecondary
                 lbl.textAlignment = .center
                 lbl.frame = CGRect(x: x - 26, y: 31, width: 52, height: 13)
                 tickCanvas.addSubview(lbl)
