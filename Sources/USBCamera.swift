@@ -258,7 +258,7 @@ final class USBCamera: Camera {
                 if r.retriesLeft > 0 {
                     r.retriesLeft -= 1
                     // Exponential backoff: 0.08, 0.16, 0.32, then capped at 0.6 s.
-                    let delay = min(0.6, 0.08 * pow(2.0, Double(r.attempts)))
+                    let delay = min(1.0, 0.16 * pow(2.0, Double(r.attempts)))
                     r.attempts += 1
                     DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                         guard let self = self, self.running else { return }

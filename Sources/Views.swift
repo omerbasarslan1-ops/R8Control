@@ -6,8 +6,8 @@ final class ActionButton: UIButton {
     var isOn = false {
         didSet {
             UIView.animate(withDuration: 0.16, delay: 0, options: [.allowUserInteraction, .curveEaseOut], animations: {
-                self.backgroundColor = self.isOn ? UIColor(red: 1.0, green: 0.56, blue: 0.10, alpha: 0.95) : UIColor(white: 0.14, alpha: 0.85)
-                self.layer.borderColor = self.isOn ? UIColor(white: 1, alpha: 0.35).cgColor : UIColor(white: 1, alpha: 0.10).cgColor
+                self.backgroundColor = self.isOn ? R8Theme.amber : R8Theme.surfaceElevated.withAlphaComponent(0.90)
+                self.layer.borderColor = self.isOn ? UIColor(white: 1, alpha: 0.42).cgColor : R8Theme.border.cgColor
             }, completion: nil)
         }
     }

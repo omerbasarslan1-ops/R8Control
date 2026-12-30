@@ -162,4 +162,22 @@ final class SettingsViewController: UITableViewController, UISearchBarDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.reload() }
         }
     }
+
+    override func tableView(_ tableView: UITableView, didHighlightRowAt indexPath: IndexPath) {
+        let row = sections[indexPath.section].rows[indexPath.row]
+        guard row.locked == nil, let cell = tableView.cellForRow(at: indexPath) else { return }
+        UIView.animate(withDuration: 0.10, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState], animations: {
+            cell.transform = CGAffineTransform(scaleX: 0.975, y: 0.975)
+            cell.backgroundColor = R8Theme.surfaceElevated
+        }, completion: nil)
+    }
+
+    override func tableView(_ tableView: UITableView, didUnhighlightRowAt indexPath: IndexPath) {
+        guard let cell = tableView.cellForRow(at: indexPath) else { return }
+        UIView.animate(withDuration: 0.18, delay: 0, usingSpringWithDamping: 0.72, initialSpringVelocity: 0.6,
+                       options: [.allowUserInteraction, .beginFromCurrentState], animations: {
+            cell.transform = .identity
+            cell.backgroundColor = R8Theme.surface
+        }, completion: nil)
+    }
 }

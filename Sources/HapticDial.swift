@@ -58,7 +58,7 @@ final class HapticDialOverlay: UIView, UIScrollViewDelegate {
         card.addSubview(valueLabel)
 
         closeButton.setTitle("DONE", for: .normal)
-        closeButton.setTitleColor(UIColor(red: 1.0, green: 0.56, blue: 0.10, alpha: 1), for: .normal)
+        closeButton.setTitleColor(R8Theme.amber, for: .normal)
         closeButton.titleLabel?.font = UIFont.systemFont(ofSize: 12, weight: .heavy)
         closeButton.addTarget(self, action: #selector(dismissSelf), for: .touchUpInside)
         card.addSubview(closeButton)
@@ -70,9 +70,9 @@ final class HapticDialOverlay: UIView, UIScrollViewDelegate {
         card.addSubview(scrollView)
         scrollView.addSubview(tickCanvas)
 
-        needle.backgroundColor = UIColor(red: 1.0, green: 0.56, blue: 0.10, alpha: 1)
+        needle.backgroundColor = R8Theme.amber
         needle.layer.cornerRadius = 1.5
-        needle.layer.shadowColor = UIColor(red: 1.0, green: 0.56, blue: 0.10, alpha: 1).cgColor
+        needle.layer.shadowColor = R8Theme.amber.cgColor
         needle.layer.shadowRadius = 6
         needle.layer.shadowOpacity = 0.85
         needle.layer.shadowOffset = .zero
