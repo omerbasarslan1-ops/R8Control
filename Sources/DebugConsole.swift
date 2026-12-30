@@ -6,6 +6,8 @@ final class DebugLog {
     private let lock = NSLock()
     private var entries: [String] = []
     private let maxEntries = 200
+    /// Recent messages, so polling noise is counted instead of repeated.
+    private var recent: [(message: String, line: String, count: Int, time: Date)] = []
     private let formatter: DateFormatter = {
         let f = DateFormatter()
         f.dateFormat = "HH:mm:ss.SSS"
@@ -17,9 +19,19 @@ final class DebugLog {
     func add(_ message: String) {
         let line = "[\(formatter.string(from: Date()))] \(message)"
         lock.lock()
-        entries.append(line)
-        if entries.count > maxEntries {
-            entries.removeFirst(entries.count - maxEntries)
+        let now = Date()
+        recent.removeAll { now.timeIntervalSince($0.time) > 10 }
+        if let r = recent.firstIndex(where: { $0.message == message }),
+           let e = entries.lastIndex(where: { $0.hasPrefix(recent[r].line) }) {
+            recent[r].count += 1
+            entries[e] = "\(recent[r].line)  (×\(recent[r].count), last \(formatter.string(from: now)))"
+        } else {
+            entries.append(line)
+            recent.append((message, line, 1, now))
+            if recent.count > 8 { recent.removeFirst() }
+            if entries.count > maxEntries {
+                entries.removeFirst(entries.count - maxEntries)
+            }
         }
         lock.unlock()
         DispatchQueue.main.async { [weak self] in
@@ -36,6 +48,7 @@ final class DebugLog {
     func clear() {
         lock.lock()
         entries.removeAll()
+        recent.removeAll()
         lock.unlock()
         DispatchQueue.main.async { [weak self] in
             self?.onUpdate?()

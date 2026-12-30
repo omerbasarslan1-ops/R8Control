@@ -20,6 +20,12 @@ final class SettingsViewController: UITableViewController, UISearchBarDelegate {
     private let amber = UIColor(red: 1.0, green: 0.62, blue: 0.16, alpha: 1)
 
     private let searchable: Bool
+    private static let pinKey = "r8.pinned"
+    private static let maxPins = 6
+    private var pinned: [String] {
+        get { return UserDefaults.standard.stringArray(forKey: SettingsViewController.pinKey) ?? ["Shutter Speed", "Aperture", "ISO", "White Balance"] }
+        set { UserDefaults.standard.set(newValue, forKey: SettingsViewController.pinKey) }
+    }
 
     static var showHints: Bool { return UserDefaults.standard.object(forKey: "r8.hints") as? Bool ?? true }
 
@@ -43,7 +49,10 @@ final class SettingsViewController: UITableViewController, UISearchBarDelegate {
         search.barStyle = .black
         search.placeholder = "Search settings"
         search.delegate = self
-        if searchable { tableView.tableHeaderView = search }
+        if searchable {
+            tableView.tableHeaderView = search
+            tableView.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(togglePin(_:))))
+        }
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -58,7 +67,29 @@ final class SettingsViewController: UITableViewController, UISearchBarDelegate {
             }
             return rows.isEmpty ? nil : SettingsSection(title: section.title, rows: rows)
         }
+        // Quick Access repeats the pinned rows at the top, in the order they were pinned.
+        if searchable && query.isEmpty {
+            let all = sections.flatMap { $0.rows }
+            let rows = pinned.compactMap { name in all.first(where: { $0.title == name }) }
+            if !rows.isEmpty { sections.insert(SettingsSection(title: "Quick Access", rows: rows), at: 0) }
+        }
         tableView.reloadData()
+    }
+
+    @objc private func togglePin(_ press: UILongPressGestureRecognizer) {
+        guard press.state == .began,
+              let path = tableView.indexPathForRow(at: press.location(in: tableView)) else { return }
+        let name = sections[path.section].rows[path.row].title
+        var pins = pinned
+        if let i = pins.firstIndex(of: name) {
+            pins.remove(at: i)
+        } else {
+            pins.append(name)
+            if pins.count > SettingsViewController.maxPins { pins.removeFirst() }
+        }
+        pinned = pins
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        reload()
     }
 
     @objc private func close() { dismiss(animated: true) }
@@ -105,6 +136,11 @@ final class SettingsViewController: UITableViewController, UISearchBarDelegate {
         cell.accessoryView = pill
         cell.selectionStyle = row.locked == nil ? .default : .none
         return cell
+    }
+
+    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+        guard searchable, query.isEmpty, section == 0, SettingsViewController.showHints else { return nil }
+        return "Touch and hold any setting to pin or unpin it (up to 6)."
     }
 
     override func tableView(_ tableView: UITableView, willDisplayHeaderView view: UIView, forSection section: Int) {

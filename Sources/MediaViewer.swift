@@ -34,11 +34,14 @@ final class MediaViewerController: UIViewController, UIPageViewControllerDataSou
         view.addSubview(pages.view)
         pages.didMove(toParent: self)
         caption.textColor = .white
+        caption.backgroundColor = UIColor(white: 0, alpha: 0.6)
+        caption.layer.cornerRadius = 11
+        caption.clipsToBounds = true
         caption.textAlignment = .center
         caption.font = UIFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
         view.addSubview(caption)
         buttons = [
-            ActionButton("CLOSE") { [weak self] in self?.dismiss(animated: true) },
+            ActionButton("‹ BACK") { [weak self] in self?.dismiss(animated: true) },
             ActionButton("SAVE") { [weak self] in self?.save() },
             ActionButton("SHARE") { [weak self] in self?.share() },
             ActionButton("SLIDESHOW") { [weak self] in self?.toggleSlideshow() }
@@ -57,7 +60,7 @@ final class MediaViewerController: UIViewController, UIPageViewControllerDataSou
         super.viewDidLayoutSubviews()
         let area = view.bounds.inset(by: view.safeAreaInsets)
         pages.view.frame = view.bounds
-        caption.frame = CGRect(x: area.minX, y: area.minY + 4, width: area.width, height: 22)
+        caption.frame = CGRect(x: area.midX - min(360, area.width - 24) / 2, y: area.minY + 4, width: min(360, area.width - 24), height: 22)
         let w = min(90, (area.width - 50) / 4)
         let left = area.midX - (w * 4 + 30) / 2
         for (i, b) in buttons.enumerated() {
@@ -68,7 +71,7 @@ final class MediaViewerController: UIViewController, UIPageViewControllerDataSou
     private func page(_ i: Int) -> MediaPage {
         return MediaPage(camera: camera, item: items[i], index: i, thumbnail: thumbs[items[i].id] ?? items[i].thumbnail)
     }
-    private func updateCaption() { caption.text = "\(index + 1)/\(items.count)  \(items[index].name)" }
+    private func updateCaption() { caption.text = "\(index + 1)/\(items.count)  \(items[index].isVideo ? "VIDEO" : "PHOTO")  \(items[index].name)" }
 
     func pageViewController(_ p: UIPageViewController, viewControllerBefore vc: UIViewController) -> UIViewController? {
         guard let m = vc as? MediaPage, m.index > 0 else { return nil }
@@ -132,6 +135,9 @@ private final class MediaPage: UIViewController, UIScrollViewDelegate {
     private let image = UIImageView()
     private let spinner = UIActivityIndicatorView(style: .whiteLarge)
     private let play = ActionButton("▶ PLAY") {}
+    private let retry = ActionButton("RETRY") {}
+    private let status = UILabel()
+    private var loading = false
 
     init(camera: Camera, item: CardMediaItem, index: Int, thumbnail: UIImage?) {
         self.camera = camera
@@ -150,6 +156,14 @@ private final class MediaPage: UIViewController, UIScrollViewDelegate {
         scroll.addSubview(image)
         view.addSubview(scroll)
         view.addSubview(spinner)
+        status.textColor = UIColor(white: 0.85, alpha: 1)
+        status.font = UIFont.systemFont(ofSize: 13, weight: .medium)
+        status.textAlignment = .center
+        status.numberOfLines = 2
+        view.addSubview(status)
+        retry.isHidden = true
+        retry.onTap = { [weak self] in self?.load() }
+        view.addSubview(retry)
         let tap = UITapGestureRecognizer(target: self, action: #selector(doubleTapped))
         tap.numberOfTapsRequired = 2
         scroll.addGestureRecognizer(tap)
@@ -167,6 +181,8 @@ private final class MediaPage: UIViewController, UIScrollViewDelegate {
         if scroll.zoomScale == 1 { image.frame = scroll.bounds }
         spinner.center = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
         play.frame = CGRect(x: view.bounds.midX - 60, y: view.bounds.midY - 24, width: 120, height: 48)
+        status.frame = CGRect(x: 24, y: view.bounds.midY + 30, width: view.bounds.width - 48, height: 40)
+        retry.frame = CGRect(x: view.bounds.midX - 50, y: view.bounds.midY + 76, width: 100, height: 44)
     }
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { return image }
@@ -175,10 +191,24 @@ private final class MediaPage: UIViewController, UIScrollViewDelegate {
 
     private func load() {
         if let url = fileURL { show(url); return }
+        if loading { return }
+        loading = true
+        retry.isHidden = true
+        status.text = "Downloading from camera…"
         spinner.startAnimating()
-        camera.downloadCardMedia(item, progress: { _ in }) { [weak self] url, _ in
-            self?.spinner.stopAnimating()
-            if let url = url { self?.show(url) }
+        camera.downloadCardMedia(item, progress: { _ in }) { [weak self] url, error in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.loading = false
+                self.spinner.stopAnimating()
+                if let url = url {
+                    self.status.text = nil
+                    self.show(url)
+                } else {
+                    self.status.text = error ?? "Download failed"
+                    self.retry.isHidden = false
+                }
+            }
         }
     }
 
