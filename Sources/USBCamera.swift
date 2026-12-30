@@ -355,7 +355,7 @@ final class USBCamera: Camera {
             }
 
             r.done(payload, code)
-            let pace: TimeInterval = (code == PTPCode.deviceBusy) ? 0.08 : 0.01
+            let pace: TimeInterval = (code == PTPCode.deviceBusy) ? 0.08 : (r.code == Op.viewFinder ? 0.001 : 0.01)
             DispatchQueue.main.asyncAfter(deadline: .now() + pace) { [weak self] in self?.pump() }
         }
     }
@@ -414,6 +414,8 @@ final class USBCamera: Camera {
         }
     }
 
+    private var statStart = Date(), statFrames = 0, statTransfer = 0.0
+
     private func nextFrame() {
         guard running, !liveViewPaused else { return }
         if criticalInFlight {
@@ -422,16 +424,27 @@ final class USBCamera: Camera {
         }
         if Date().timeIntervalSince(lastEvent) > 0.75 { pollEvents() }
         if Date().timeIntervalSince(lastKeepOn) > 20 { lastKeepOn = Date(); send(Op.keepOn) }
+        let requested = Date()
         send(Op.viewFinder, [0x0020_0000, 0, 0]) { [weak self] data, code in
             guard let self = self, self.running, !self.liveViewPaused else { return }
-            var delay: TimeInterval = (code == PTPCode.deviceBusy) ? min(0.35, 0.10 + Double(self.busyStreak) * 0.05) : 0.09
+            var delay: TimeInterval = (code == PTPCode.deviceBusy) ? min(0.35, 0.10 + Double(self.busyStreak) * 0.05) : 0.012
             self.parseLiveViewSegments(data)
             if let start = data.range(of: Data([0xFF, 0xD8, 0xFF])),
                let end = data.range(of: Data([0xFF, 0xD9]), options: .backwards),
                end.upperBound > start.lowerBound {
                 let jpeg = data.subdata(in: start.lowerBound..<end.upperBound)
                 self.delegate?.cameraFrame(jpeg)
-                delay = 0.028
+                // Pace from when the frame was requested, so transfer time is not added on top.
+                let took = Date().timeIntervalSince(requested)
+                delay = max(0.001, 1.0 / 31.0 - took)
+                self.statFrames += 1
+                self.statTransfer += took
+                let span = Date().timeIntervalSince(self.statStart)
+                if span >= 5 {
+                    DebugLog.shared.add(String(format: "LV rate %.1f fps, camera+cable %.0f ms per frame",
+                                               Double(self.statFrames) / span, 1000 * self.statTransfer / Double(self.statFrames)))
+                    self.statStart = Date(); self.statFrames = 0; self.statTransfer = 0
+                }
             }
             self.scheduleNextFrame(after: delay)
         }

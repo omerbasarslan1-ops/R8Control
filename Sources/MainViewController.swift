@@ -797,17 +797,30 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         tick()
     }
 
+    private var waitingFrame: Data?
+    private var slowLoggedAt = Date.distantPast
+
     func cameraFrame(_ jpeg: Data) {
-        if processing { return }
+        // Keep the newest frame that arrives while one is being drawn instead of dropping it.
+        if processing { waitingFrame = jpeg; return }
         processing = true
         let a = assists
         let isPad = UIDevice.current.userInterfaceIdiom == .pad
         let width = a.needsPixels ? (isPad ? 640 : 720) : 960
+        let began = Date()
         work.async {
             let source = UIImage(data: jpeg)?.cgImage
             let result = source.map { Imaging.process($0, a, maxWidth: width) }
             DispatchQueue.main.async {
                 self.processing = false
+                let ms = 1000 * Date().timeIntervalSince(began)
+                if ms > 33, Date().timeIntervalSince(self.slowLoggedAt) > 5 {
+                    self.slowLoggedAt = Date()
+                    DebugLog.shared.add(String(format: "LV phone processing %.0f ms per frame (over 33 ms)", ms))
+                }
+                defer {
+                    if let next = self.waitingFrame { self.waitingFrame = nil; self.cameraFrame(next) }
+                }
                 guard let original = source, let r = result else { return }
                 self.frames += 1
                 self.lastImage = original
