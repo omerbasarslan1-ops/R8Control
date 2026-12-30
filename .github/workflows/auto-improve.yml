@@ -1,0 +1,72 @@
+name: Auto Improve (30m)
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: auto-improve-v5
+  cancel-in-progress: false
+
+jobs:
+  improve:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: v5
+          fetch-depth: 50
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Check run count & last build status
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          COUNT=$(git log --oneline --grep="auto-improve(" | wc -l | tr -d ' ')
+          echo "count=$COUNT" >> "$GITHUB_OUTPUT"
+          if [ "$COUNT" -ge 12 ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "12 auto-improve cycles reached; stopping."
+            exit 0
+          fi
+          LAST=$(gh run list --branch v5 --workflow "Build IPA" --limit 1 --json conclusion -q '.[0].conclusion')
+          if [ "$LAST" != "success" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "Last v5 build is '$LAST' (not success); skipping this cycle."
+            exit 0
+          fi
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+
+      - name: Generate one focused improvement
+        if: steps.gate.outputs.skip == 'false'
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          RUN_INDEX: ${{ steps.gate.outputs.count }}
+        run: python3 scripts/auto_improve.py
+
+      - name: Open PR for generated improvement
+        if: steps.gate.outputs.skip == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$(git status --porcelain Sources/)" ]; then
+            echo "No changes generated."
+            exit 0
+          fi
+          NEXT=$(( ${{ steps.gate.outputs.count }} + 1 ))
+          BRANCH="auto/improve-${NEXT}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          git add Sources/
+          git commit -m "auto-improve(${NEXT}/12): focused R8Control improvement"
+          git push -f -u origin "$BRANCH"
+          gh pr create --base v5 --head "$BRANCH"             --title "Auto-improve ${NEXT}/12"             --body "Automated 30-minute improvement cycle generated with Gemini API." || true
