@@ -1397,7 +1397,8 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         }
         hudISBtn = ActionButton("IS\n--") { [weak self] in self?.handleISTap() }
         let hudSettingsBtn = ActionButton("⚙\nSET") { [weak self] in self?.presentSettings() }
-        hudLeftRail.buttons = [hudRecBtn, hudFpsBtn, hudSysBtn, hudISBtn, hudSettingsBtn]
+        hudLeftRail.pinsLastToBottom = true
+        hudLeftRail.buttons = [hudRecBtn, hudFpsBtn, hudSettingsBtn]
 
         hudShutterBtn = ActionButton("SS\n--") { [weak self] in self?.openSettingAndPrompt(.shutter) }
         hudIrisBtn = ActionButton("IRIS\n--") { [weak self] in self?.openSettingAndPrompt(.aperture) }
@@ -1416,7 +1417,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
             self.hudCamZoomBtn.setTitle("ZOOM\n\(Int(z))x", for: .normal)
             self.haptic.impactOccurred()
         }
-        hudRightRail.buttons = [hudShutterBtn, hudIrisBtn, hudIsoBtn, hudLutBtn, hudCamZoomBtn]
+        hudRightRail.buttons = [hudShutterBtn, hudIrisBtn, hudIsoBtn, hudLutBtn, hudCamZoomBtn, hudSysBtn, hudISBtn]
     }
 
     private func refreshHUDRailLabels() {

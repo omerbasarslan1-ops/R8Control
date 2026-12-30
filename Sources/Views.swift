@@ -27,12 +27,36 @@ final class ActionButton: UIButton {
             self.backgroundColor = bg
             self.layer.borderColor = border
             self.setTitleColor(text, for: .normal)
+            self.restyleTitle(text)
         }
         if animated {
             UIView.animate(withDuration: 0.16, delay: 0, options: [.allowUserInteraction, .curveEaseOut], animations: apply, completion: nil)
         } else {
             apply()
         }
+    }
+
+    // MARK: Keycap typography: small caption over a large monospaced value.
+    override func setTitle(_ title: String?, for state: UIControl.State) {
+        super.setTitle(title, for: state)
+        if state == .normal { restyleTitle(isOn ? (isTally ? .white : .black) : (isTally ? R8Theme.tallyRed : R8Theme.textPrimary)) }
+    }
+
+    private func restyleTitle(_ color: UIColor) {
+        guard let title = title(for: .normal) else { return }
+        let style = NSMutableParagraphStyle()
+        style.alignment = .center
+        let parts = title.components(separatedBy: "\n")
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        let big = R8Theme.mono(isPad ? 17 : 15, weight: .heavy)
+        let text = NSMutableAttributedString(string: title, attributes: [.font: parts.count > 1 ? big : UIFont.systemFont(ofSize: isPad ? 14 : 12, weight: .heavy),
+                                                                         .foregroundColor: color, .paragraphStyle: style])
+        if parts.count > 1 {
+            text.addAttributes([.font: UIFont.systemFont(ofSize: isPad ? 10 : 9, weight: .heavy), .kern: 1.4,
+                                .foregroundColor: isOn ? color.withAlphaComponent(0.65) : R8Theme.amber],
+                               range: NSRange(location: 0, length: (parts[0] as NSString).length))
+        }
+        setAttributedTitle(text, for: .normal)
     }
 
     var isJiggling = false {
@@ -80,7 +104,13 @@ final class ActionButton: UIButton {
         titleLabel?.textAlignment = .center
         titleLabel?.adjustsFontSizeToFitWidth = true
         titleLabel?.minimumScaleFactor = 0.72
-        layer.cornerRadius = isPad ? 12 : 10
+        layer.cornerRadius = isPad ? 16 : 14
+        // Raised keycap: a hard shadow under each key.
+        layer.shadowColor = UIColor.black.cgColor
+        layer.shadowOpacity = 0.9
+        layer.shadowRadius = 0
+        layer.shadowOffset = CGSize(width: 0, height: 3)
+        restyleTitle(R8Theme.textPrimary)
         layer.borderWidth = 1
         backgroundColor = R8Theme.surfaceElevated.withAlphaComponent(0.90)
         layer.borderColor = R8Theme.border.cgColor
@@ -124,6 +154,7 @@ final class ButtonStrip: UIScrollView, UIGestureRecognizerDelegate {
     private var autoScrollVelocity: CGFloat = 0
     private let haptic = UIImpactFeedbackGenerator(style: .light)
 
+    var pinsLastToBottom = false
     var buttons: [ActionButton] = [] {
         didSet {
             oldValue.forEach { $0.removeFromSuperview() }
@@ -322,6 +353,12 @@ final class ButtonStrip: UIScrollView, UIGestureRecognizerDelegate {
     private func layoutButtons(excluding: ActionButton?) {
         var offset: CGFloat = 0
         for b in buttons {
+            if vertical, pinsLastToBottom, b === buttons.last, b !== excluding {
+                let y = max(offset, bounds.height - itemSize.height - 4)
+                b.frame = CGRect(x: notchX(y), y: y, width: bounds.width - abs(notchShift), height: itemSize.height)
+                offset = y + itemSize.height + spacing
+                continue
+            }
             let targetFrame = vertical
                 ? CGRect(x: notchX(offset), y: offset, width: bounds.width - abs(notchShift), height: itemSize.height)
                 : CGRect(x: offset, y: 0, width: itemSize.width, height: bounds.height)

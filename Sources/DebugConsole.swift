@@ -5,7 +5,7 @@ final class DebugLog {
     static let shared = DebugLog()
     private let lock = NSLock()
     private var entries: [String] = []
-    private let maxEntries = 200
+    private let maxEntries = 600
     /// Recent messages, so polling noise is counted instead of repeated.
     private var recent: [(message: String, line: String, count: Int, time: Date)] = []
     private let formatter: DateFormatter = {

@@ -70,6 +70,7 @@ final class USBCamera: Camera {
 
     // MARK: Shooting mode and movie switch (codes verified in libgphoto2)
     private var modeValues: [UInt32] = []
+    private var seenRecords: [String: String] = [:]
     private var modeValue: UInt32?
     private static let modeNames: [UInt32: String] = [0: "P", 1: "Tv", 2: "Av", 3: "Manual", 4: "Bulb", 7: "Custom",
                                                       9: "Auto+", 0x10: "C2", 0x11: "C3", 0x14: "Movie", 0x16: "Auto"]
@@ -245,6 +246,13 @@ final class USBCamera: Camera {
         delegate?.cameraStatus("\(link): \(name)")
         send(Op.remoteMode, [1], highPriority: true, retries: 3)
         send(Op.eventMode, [1], highPriority: true, retries: 3)
+        // Ask for the movie properties the R8 does not volunteer (read-only request, 0x9127).
+        seenRecords = [:]
+        for prop: UInt32 in [0xD1BB, 0xD1BE, 0xD1CA, 0xD1CC, 0xD1CD, 0xD20D, 0xD179] {
+            send(0x9127, [prop]) { _, code in
+                DebugLog.shared.add(String(format: "ASK 0x%04X -> %@", prop, PTPCode.describe(code)))
+            }
+        }
         // Ensure stills/movies default to the SD card rather than host RAM when supported.
         setProp(captureTargetProp, 1) { _, _ in }
         pollEvents()
@@ -480,15 +488,21 @@ final class USBCamera: Camera {
             if size < 8 || offset + size > d.count || type == 0 { break }
             if size >= 16 {
                 let prop = d.le32(offset + 8)
+                // Discovery: log any property whose record changes, whatever its number.
+                if prop != 0xD111 && prop != 0xD11B && (type == 0xC189 || type == 0xC18A) {
+                    let key = String(format: "%04X/%04X", prop, type)
+                    let raw = (offset..<(offset + min(size, 64))).map { String(format: "%02X", d[d.startIndex + $0]) }.joined()
+                    if seenRecords[key] != raw {
+                        seenRecords[key] = raw
+                        DebugLog.shared.add("REC \(key) size \(size): \(raw)")
+                    }
+                }
                 if prop == 0xD105 || prop == 0xD1BB {
                     if prop == 0xD105, type == 0xC189 { modeValue = d.le32(offset + 12) }
                     if prop == 0xD105, type == 0xC18A, size >= 20 {
                         let n = Int(d.le32(offset + 16))
                         if n < 64, 20 + n * 4 <= size { modeValues = (0..<n).map { d.le32(offset + 20 + $0 * 4) } }
                     }
-                    // Movie size is not a documented single number, so keep the whole record for diagnosis.
-                    let raw = (offset..<(offset + min(size, 96))).map { String(format: "%02X", d[d.startIndex + $0]) }.joined()
-                    DebugLog.shared.add(String(format: "MODE/SIZE 0x%04X type 0x%04X size %d: %@", prop, type, size, raw))
                 }
                 if type == 0xC189 {
                     let value = d.le32(offset + 12)
