@@ -67,6 +67,32 @@ final class USBCamera: Camera {
         return map
     }
     private var didStop = false
+
+    // MARK: Shooting mode and movie switch (codes verified in libgphoto2)
+    private var modeValues: [UInt32] = []
+    private var modeValue: UInt32?
+    private static let modeNames: [UInt32: String] = [0: "P", 1: "Tv", 2: "Av", 3: "Manual", 4: "Bulb", 7: "Custom",
+                                                      9: "Auto+", 0x10: "C2", 0x11: "C3", 0x14: "Movie", 0x16: "Auto"]
+    static func modeName(_ v: UInt32) -> String { return modeNames[v] ?? String(format: "Mode 0x%X", v) }
+    var shootingMode: String? { return modeValue.map(USBCamera.modeName) }
+    /// Only what the camera itself advertises; empty when the mode dial locks it.
+    var shootingModes: [UInt32] { return modeValues }
+
+    func setShootingMode(_ raw: UInt32) {
+        guard modeValues.contains(raw) else { return }
+        setProp(0xD105, raw) { [weak self] ok, code in
+            if !ok { self?.delegate?.cameraStatus("Mode change refused: \(PTPCode.describe(code))") }
+        }
+    }
+
+    func setMovieMode(_ on: Bool) {
+        let op: UInt16 = on ? 0x9133 : 0x9134
+        send(op, [], highPriority: true, retries: 2) { [weak self] _, code in
+            DebugLog.shared.add("Movie switch \(on ? "on" : "off") -> \(PTPCode.describe(code))")
+            self?.delegate?.cameraStatus(code == PTPCode.ok ? (on ? "Movie mode" : "Stills mode")
+                : "Camera refused: use its stills/movie switch")
+        }
+    }
     static var keepCameraScreenOn: Bool {
         get { return UserDefaults.standard.bool(forKey: "r8.usb.keepScreenOn") }
         set { UserDefaults.standard.set(newValue, forKey: "r8.usb.keepScreenOn") }
@@ -453,6 +479,16 @@ final class USBCamera: Camera {
             if size < 8 || offset + size > d.count || type == 0 { break }
             if size >= 16 {
                 let prop = d.le32(offset + 8)
+                if prop == 0xD105 || prop == 0xD1BB {
+                    if prop == 0xD105, type == 0xC189 { modeValue = d.le32(offset + 12) }
+                    if prop == 0xD105, type == 0xC18A, size >= 20 {
+                        let n = Int(d.le32(offset + 16))
+                        if n < 64, 20 + n * 4 <= size { modeValues = (0..<n).map { d.le32(offset + 20 + $0 * 4) } }
+                    }
+                    // Movie size is not a documented single number, so keep the whole record for diagnosis.
+                    let raw = (offset..<(offset + min(size, 96))).map { String(format: "%02X", d[d.startIndex + $0]) }.joined()
+                    DebugLog.shared.add(String(format: "MODE/SIZE 0x%04X type 0x%04X size %d: %@", prop, type, size, raw))
+                }
                 if type == 0xC189 {
                     let value = d.le32(offset + 12)
                     if prop == recordProp {

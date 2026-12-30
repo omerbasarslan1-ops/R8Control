@@ -1578,6 +1578,30 @@ extension MainViewController {
                 toolRow("PEAKING", "Focus Peaking", "Highlights sharp edges", onOff(assists.peaking))]),
             SettingsSection(title: "Video & Monitor", rows: [
                 camRow(.framerate, "Movie Size", "Resolution and frame rate"),
+                SettingsRow(title: "Movie / Stills", hint: "Switches the camera over USB or Wi-Fi", value: "›",
+                            locked: camera is USBCamera ? nil : "Needs a USB or Wi-Fi connection") { [weak self] host, cell in
+                    let sheet = UIAlertController(title: "Movie / Stills", message: nil, preferredStyle: .actionSheet)
+                    for (title, on) in [("Movie", true), ("Stills", false)] {
+                        sheet.addAction(UIAlertAction(title: title, style: .default) { _ in (self?.camera as? USBCamera)?.setMovieMode(on) })
+                    }
+                    sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+                    sheet.popoverPresentationController?.sourceView = cell
+                    sheet.popoverPresentationController?.sourceRect = cell.bounds
+                    host.present(sheet, animated: true)
+                },
+                SettingsRow(title: "Shooting Mode", hint: "P, Tv, Av, Manual",
+                            value: (camera as? USBCamera)?.shootingMode ?? "Not reported",
+                            locked: ((camera as? USBCamera)?.shootingModes.isEmpty ?? true) ? "Use the camera's mode dial" : nil) { [weak self] host, cell in
+                    guard let usb = self?.camera as? USBCamera else { return }
+                    let sheet = UIAlertController(title: "Shooting Mode", message: nil, preferredStyle: .actionSheet)
+                    for raw in usb.shootingModes {
+                        sheet.addAction(UIAlertAction(title: USBCamera.modeName(raw), style: .default) { _ in usb.setShootingMode(raw) })
+                    }
+                    sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+                    sheet.popoverPresentationController?.sourceView = cell
+                    sheet.popoverPresentationController?.sourceRect = cell.bounds
+                    host.present(sheet, animated: true)
+                },
                 open("LUT", "Preview look on this device") { $0.presentLUTMenu() },
                 toolRow("FALSE", "False Color", "Exposure shown as colours", onOff(assists.falseColor)),
                 SettingsRow(title: "Audio Meter (iPhone Mic)", hint: "Uses the iPhone microphone, not camera audio",
