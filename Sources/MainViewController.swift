@@ -1579,10 +1579,10 @@ extension MainViewController {
             SettingsSection(title: "Video & Monitor", rows: [
                 camRow(.framerate, "Movie Size", "Resolution and frame rate"),
                 SettingsRow(title: "Movie / Stills", hint: "Switches the camera over USB or Wi-Fi", value: "›",
-                            locked: camera is USBCamera ? nil : "Needs a USB or Wi-Fi connection") { [weak self] host, cell in
+                            locked: camera is ModeSwitching ? nil : "Needs a USB or Wi-Fi connection") { [weak self] host, cell in
                     let sheet = UIAlertController(title: "Movie / Stills", message: nil, preferredStyle: .actionSheet)
                     for (title, on) in [("Movie", true), ("Stills", false)] {
-                        sheet.addAction(UIAlertAction(title: title, style: .default) { _ in (self?.camera as? USBCamera)?.setMovieMode(on) })
+                        sheet.addAction(UIAlertAction(title: title, style: .default) { _ in (self?.camera as? ModeSwitching)?.setMovieMode(on) })
                     }
                     sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
                     sheet.popoverPresentationController?.sourceView = cell
@@ -1590,12 +1590,12 @@ extension MainViewController {
                     host.present(sheet, animated: true)
                 },
                 SettingsRow(title: "Shooting Mode", hint: "P, Tv, Av, Manual",
-                            value: (camera as? USBCamera)?.shootingMode ?? "Not reported",
-                            locked: ((camera as? USBCamera)?.shootingModes.isEmpty ?? true) ? "Use the camera's mode dial" : nil) { [weak self] host, cell in
-                    guard let usb = self?.camera as? USBCamera else { return }
+                            value: (camera as? ModeSwitching)?.shootingMode ?? "Not reported",
+                            locked: ((camera as? ModeSwitching)?.shootingModes.isEmpty ?? true) ? "Use the camera's mode dial" : nil) { [weak self] host, cell in
+                    guard let usb = self?.camera as? ModeSwitching else { return }
                     let sheet = UIAlertController(title: "Shooting Mode", message: nil, preferredStyle: .actionSheet)
                     for raw in usb.shootingModes {
-                        sheet.addAction(UIAlertAction(title: USBCamera.modeName(raw), style: .default) { _ in usb.setShootingMode(raw) })
+                        sheet.addAction(UIAlertAction(title: usb.modeName(raw), style: .default) { _ in usb.setShootingMode(raw) })
                     }
                     sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
                     sheet.popoverPresentationController?.sourceView = cell

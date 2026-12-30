@@ -3,20 +3,6 @@ import UIKit
 final class ActionButton: UIButton {
     var itemID: String = ""
     var onTap: (() -> Void)?
-
-    /// Every button behaves like a physical key: a tick and a springy press.
-    private let pressHaptic = UIImpactFeedbackGenerator(style: .medium)
-    override var isHighlighted: Bool {
-        didSet {
-            guard isHighlighted != oldValue, !isJiggling else { return }
-            if isHighlighted { pressHaptic.impactOccurred() }
-            UIView.animate(withDuration: isHighlighted ? 0.07 : 0.35, delay: 0,
-                           usingSpringWithDamping: isHighlighted ? 1 : 0.45, initialSpringVelocity: 0,
-                           options: [.allowUserInteraction, .beginFromCurrentState], animations: {
-                self.transform = self.isHighlighted ? CGAffineTransform(scaleX: 0.91, y: 0.91) : .identity
-            }, completion: nil)
-        }
-    }
     var isTally = false {
         didSet { applyStyle(animated: false) }
     }
@@ -69,9 +55,11 @@ final class ActionButton: UIButton {
         }
     }
 
+    private let pressHaptic = UIImpactFeedbackGenerator(style: .medium)
     override var isHighlighted: Bool {
         didSet {
             guard !isJiggling else { return }
+            if isHighlighted && !oldValue { pressHaptic.impactOccurred() }
             UIView.animate(withDuration: 0.12, delay: 0, usingSpringWithDamping: 0.72, initialSpringVelocity: 0.8,
                            options: [.allowUserInteraction, .beginFromCurrentState], animations: {
                 self.transform = self.isHighlighted ? CGAffineTransform(scaleX: 0.93, y: 0.93) : .identity

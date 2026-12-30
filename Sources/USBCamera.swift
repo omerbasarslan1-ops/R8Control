@@ -73,8 +73,9 @@ final class USBCamera: Camera {
     private var modeValue: UInt32?
     private static let modeNames: [UInt32: String] = [0: "P", 1: "Tv", 2: "Av", 3: "Manual", 4: "Bulb", 7: "Custom",
                                                       9: "Auto+", 0x10: "C2", 0x11: "C3", 0x14: "Movie", 0x16: "Auto"]
-    static func modeName(_ v: UInt32) -> String { return modeNames[v] ?? String(format: "Mode 0x%X", v) }
-    var shootingMode: String? { return modeValue.map(USBCamera.modeName) }
+    func modeName(_ v: UInt32) -> String { return USBCamera.name(mode: v) }
+    static func name(mode v: UInt32) -> String { return modeNames[v] ?? String(format: "Mode 0x%X", v) }
+    var shootingMode: String? { return modeValue.map { USBCamera.name(mode: $0) } }
     /// Only what the camera itself advertises; empty when the mode dial locks it.
     var shootingModes: [UInt32] { return modeValues }
 
@@ -854,3 +855,15 @@ extension Data {
         return UInt32(self[i]) | UInt32(self[i + 1]) << 8 | UInt32(self[i + 2]) << 16 | UInt32(self[i + 3]) << 24
     }
 }
+
+/// Lets screens built for older iOS reach these controls without naming USBCamera.
+protocol ModeSwitching: AnyObject {
+    var shootingMode: String? { get }
+    var shootingModes: [UInt32] { get }
+    func modeName(_ v: UInt32) -> String
+    func setShootingMode(_ raw: UInt32)
+    func setMovieMode(_ on: Bool)
+}
+
+@available(iOS 15.2, *)
+extension USBCamera: ModeSwitching {}
