@@ -1009,9 +1009,13 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
 
         let video: CGRect
         if hudMode == .sidePanels {
+            // The REC/PHOTO + SET rail is positioned against the safe area.
+            // Reserve that same rail width from the safe-area frame, not the
+            // full screen bounds, otherwise landscape notch insets let the
+            // preview extend underneath the rail on one side.
             let mainW = hud.mainSideWidth
-            video = CGRect(x: notchLeft ? mainW : 0, y: 0,
-                           width: max(80, view.bounds.width - mainW), height: view.bounds.height)
+            video = CGRect(x: notchLeft ? area.minX + mainW : area.minX, y: 0,
+                           width: max(80, area.width - mainW), height: view.bounds.height)
         } else if landscape {
             tools.frame = CGRect(x: area.minX + 4, y: area.minY + topBarH + 4, width: side, height: area.height - topBarH - 8)
             actions.frame = CGRect(x: area.maxX - side - 4, y: area.minY + topBarH + 4, width: side, height: area.height - topBarH - 8)
