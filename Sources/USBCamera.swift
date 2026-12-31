@@ -79,6 +79,7 @@ final class USBCamera: Camera {
         return map
     }
     private var didStop = false
+    private var cardTransferActive = false
 
     // MARK: Video format (0xD20D, observed on the R8: a 40-byte entry plus the camera's allowed list)
     private var formatNow = Data()
@@ -539,9 +540,12 @@ final class USBCamera: Camera {
                end.upperBound > start.lowerBound {
                 let jpeg = data.subdata(in: start.lowerBound..<end.upperBound)
                 self.delegate?.cameraFrame(jpeg)
-                // Pace from when the frame was requested, so transfer time is not added on top.
+                // Lower polling while ImageCaptureCore exports a card file. This leaves
+                // the camera's recording session alone and avoids hammering the same USB/PTP
+                // connection with full-rate live-view requests during file transfer.
                 let took = Date().timeIntervalSince(requested)
-                delay = max(0.001, 1.0 / (USBCamera.fastLiveView ? 61.0 : 31.0) - took)
+                let targetRate = self.cardTransferActive ? 8.0 : (USBCamera.fastLiveView ? 61.0 : 31.0)
+                delay = max(0.001, 1.0 / targetRate - took)
                 if jpeg != self.lastJpeg { self.statUnique += 1; self.newFrames += 1; self.lastJpeg = jpeg }
                 self.statFrames += 1
                 self.statTransfer += took
@@ -554,8 +558,9 @@ final class USBCamera: Camera {
                     self.telemetry.uniqueLiveViewFPS = measuredUniqueFPS
                     self.telemetry.transferMilliseconds = measuredTransferMS
                     self.delegate?.cameraTelemetry(self.telemetry)
+                    let pollRate = self.cardTransferActive ? 8 : (USBCamera.fastLiveView ? 60 : 30)
                     DebugLog.shared.add(String(format: "LV rate %.1f fps (%.1f new), camera+cable %.0f ms per frame, %d Hz poll",
-                                               measuredFPS, measuredUniqueFPS, measuredTransferMS, USBCamera.fastLiveView ? 60 : 30))
+                                               measuredFPS, measuredUniqueFPS, measuredTransferMS, pollRate))
                     self.statStart = Date(); self.statFrames = 0; self.statTransfer = 0; self.statUnique = 0
                 }
             }
@@ -930,13 +935,23 @@ final class USBCamera: Camera {
         usb.fetchThumbnail(forIdentifier: item.id, completion: done)
     }
 
+    func setCardTransferActive(_ active: Bool) {
+        guard cardTransferActive != active else { return }
+        cardTransferActive = active
+        DebugLog.shared.add(active
+            ? "Card export active — live-view polling reduced to 8 Hz"
+            : "Card export finished — normal live-view polling restored")
+    }
+
+    func cancelCardMediaDownload() {
+        usb.cancelDownload()
+    }
+
     func downloadCardMedia(_ item: CardMediaItem,
                            progress: @escaping (Double) -> Void,
                            done: @escaping (URL?, String?) -> Void) {
-        progress(0.2)
         let dest = FileManager.default.temporaryDirectory.appendingPathComponent(item.name)
-        usb.downloadFile(forIdentifier: item.id, to: dest) { url, error in
-            progress(1.0)
+        usb.downloadFile(forIdentifier: item.id, to: dest, progress: progress) { url, error in
             if let error = error {
                 done(nil, error.localizedDescription)
             } else {
