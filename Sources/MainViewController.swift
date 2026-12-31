@@ -1083,14 +1083,67 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         view.bringSubviewToFront(hapticDial)
     }
 
+    private var usesMoviePreviewCrop: Bool {
+        return hudMode == .sidePanels && !lastStills && stage.bounds.width > 0 && stage.bounds.height > 0
+    }
+
+    /// Rectangle of the source image that is visible in the 16:9 Movie preview.
+    /// Coordinates are normalized to the original camera frame (top-left origin).
+    private func visibleSourceRect() -> CGRect {
+        guard usesMoviePreviewCrop, imageSize.height > 0, stage.bounds.height > 0 else {
+            return CGRect(x: 0, y: 0, width: 1, height: 1)
+        }
+        let sourceAspect = imageSize.width * squeeze / imageSize.height
+        let displayAspect = stage.bounds.width / stage.bounds.height
+        if sourceAspect < displayAspect {
+            let visibleHeight = max(0.001, min(1, sourceAspect / displayAspect))
+            return CGRect(x: 0, y: (1 - visibleHeight) / 2, width: 1, height: visibleHeight)
+        }
+        if sourceAspect > displayAspect {
+            let visibleWidth = max(0.001, min(1, displayAspect / sourceAspect))
+            return CGRect(x: (1 - visibleWidth) / 2, y: 0, width: visibleWidth, height: 1)
+        }
+        return CGRect(x: 0, y: 0, width: 1, height: 1)
+    }
+
+    private func sourcePoint(fromDisplayPoint point: CGPoint) -> CGPoint {
+        let crop = visibleSourceRect()
+        return CGPoint(
+            x: crop.minX + point.x * crop.width,
+            y: crop.minY + point.y * crop.height
+        )
+    }
+
+    private func displayPoint(fromSourcePoint point: CGPoint) -> CGPoint {
+        let crop = visibleSourceRect()
+        return CGPoint(
+            x: (point.x - crop.minX) / max(0.001, crop.width),
+            y: (point.y - crop.minY) / max(0.001, crop.height)
+        )
+    }
+
+    private func displayRect(fromSourceRect rect: CGRect) -> CGRect {
+        let crop = visibleSourceRect()
+        let transformed = CGRect(
+            x: (rect.minX - crop.minX) / max(0.001, crop.width),
+            y: (rect.minY - crop.minY) / max(0.001, crop.height),
+            width: rect.width / max(0.001, crop.width),
+            height: rect.height / max(0.001, crop.height)
+        )
+        return transformed.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+    }
+
     private func layoutPicture() {
         let box = stage.bounds
         guard box.width > 0, box.height > 0, imageSize.height > 0 else { return }
-        let aspect = imageSize.width * squeeze / imageSize.height
+        let sourceAspect = imageSize.width * squeeze / imageSize.height
+        let aspect = usesMoviePreviewCrop ? (box.width / box.height) : sourceAspect
         var size = CGSize(width: box.width, height: box.width / aspect)
         if size.height > box.height { size = CGSize(width: box.height * aspect, height: box.height) }
         picture.transform = .identity
         picture.bounds = CGRect(origin: .zero, size: size)
+        picture.contentMode = usesMoviePreviewCrop ? .scaleAspectFill : .scaleToFill
+        picture.clipsToBounds = usesMoviePreviewCrop
         personOverlay.frame = picture.bounds
         let limitX = size.width * (zoom - 1) / 2, limitY = size.height * (zoom - 1) / 2
         pan.x = min(max(pan.x, -limitX), limitX)
@@ -1109,10 +1162,14 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         guard bounds.width > 0, bounds.height > 0, bounds.contains(ptInPicture) else { return }
         let nx = ptInPicture.x / bounds.width
         let ny = ptInPicture.y / bounds.height
-        let clamped = CGPoint(x: max(0, min(1, nx)), y: max(0, min(1, ny)))
-        DebugLog.shared.add(String(format: "TAP stage=(%.1f,%.1f) pic=(%.1f,%.1f)/%.0fx%.0f -> norm=(%.3f,%.3f)", ptInStage.x, ptInStage.y, ptInPicture.x, ptInPicture.y, bounds.width, bounds.height, clamped.x, clamped.y))
+        let displayPoint = CGPoint(x: max(0, min(1, nx)), y: max(0, min(1, ny)))
+        let sensorPoint = sourcePoint(fromDisplayPoint: displayPoint)
+        DebugLog.shared.add(String(format: "TAP stage=(%.1f,%.1f) pic=(%.1f,%.1f)/%.0fx%.0f -> display=(%.3f,%.3f) sensor=(%.3f,%.3f)",
+                                   ptInStage.x, ptInStage.y, ptInPicture.x, ptInPicture.y,
+                                   bounds.width, bounds.height, displayPoint.x, displayPoint.y,
+                                   sensorPoint.x, sensorPoint.y))
         focusReticle.show(at: ptInStage)
-        camera?.autofocus(at: clamped)
+        camera?.autofocus(at: sensorPoint)
     }
 
     @objc private func toggleHUD() {
@@ -1157,7 +1214,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     private func wirePersonAutoCapture() {
         personDetector.onDetections = { [weak self] boxes in
             guard let self = self else { return }
-            self.personOverlay.normalizedBoxes = boxes
+            self.personOverlay.normalizedBoxes = boxes.map { self.displayRect(fromSourceRect: $0) }
             guard self.trackAFWithPerson, let first = boxes.first else { return }
             let now = Date().timeIntervalSince1970
             guard now - self.lastPersonAFTime >= 1.2 else { return }
@@ -1166,7 +1223,9 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
             let nx = max(0.0, min(1.0, first.midX))
             let ny = max(0.0, min(1.0, first.minY + first.height * 0.22))
             let normPt = CGPoint(x: nx, y: ny)
-            let picPt = CGPoint(x: nx * self.picture.bounds.width, y: ny * self.picture.bounds.height)
+            let displayPoint = self.displayPoint(fromSourcePoint: normPt)
+            let picPt = CGPoint(x: displayPoint.x * self.picture.bounds.width,
+                                y: displayPoint.y * self.picture.bounds.height)
             let stagePt = self.picture.convert(picPt, to: self.stage)
             self.focusReticle.show(at: stagePt)
             self.camera?.autofocus(at: normPt)
