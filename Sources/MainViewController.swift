@@ -233,6 +233,8 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     private func buildButtons() {
         lutButton = ActionButton("LUT\nOFF") { [weak self] in self?.presentLUTMenu() }
         autoButton = ActionButton("AUTO\nOFF") { [weak self] in self?.cycleAutoCaptureMode() }
+        let intervalButton = ActionButton("INTERVAL\nCAPTURE") { [weak self] in self?.handleIntervalCaptureTap() }
+        timelapseButton = intervalButton
 
         let defaultToolButtons: [ActionButton] = [
             ActionButton("CONNECT") { [weak self] in self?.chooseConnection() },
@@ -290,8 +292,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
             },
             toggle("PHONE\nREC") { [weak self] in self?.togglePhoneRecording() ?? false },
             ActionButton("FRAME\nGRAB") { [weak self] in self?.grab() },
-            timelapseButton = ActionButton("INTERVAL\nCAPTURE") { [weak self] in self?.handleIntervalCaptureTap() },
-            timelapseButton,
+            intervalButton,
             ActionButton("10s\nTIMER") { [weak self] in
                 self?.status.text = "Photo in 10 seconds"
                 DispatchQueue.main.asyncAfter(deadline: .now() + 10) { self?.camera?.takePhoto() }
@@ -1769,20 +1770,7 @@ extension MainViewController {
             title: "Additional Canon EOS Controls",
             rows: extendedRows + [discoveryRow]
         )
-        return [
-            SettingsSection(title: "Exposure & Image", rows: [
-                camRow(.shutter, "Shutter Speed", "Exposure time. May be locked by HF Anti-Flicker"),
-                camRow(.aperture, "Aperture", "Iris opening"),
-                camRow(.iso, "ISO", "Sensor sensitivity"),
-                camRow(.wb, "White Balance", "Colour of the light"),
-                camRow(.meteringMode, "Metering", "How exposure is measured"),
-                camRow(.driveMode, "Drive", "Single, continuous or timer"),
-                camRow(.ev, "Exposure Compensation", "In-camera exposure compensation"),
-                camRow(.pictureStyle, "Picture Style", "In-camera look"),
-                SettingsRow(title: "Bulb Timer",
-                            hint: "Remote held-shutter timing was not validated in Build 65; use the R8's own Bulb Timer menu.",
-                            value: "Camera menu", locked: "Not yet remotely controllable", action: nil)]),
-            var focusRows: [SettingsRow] = [
+        var focusRows: [SettingsRow] = [
             camRow(.afOperation, "AF Operation", "One-Shot, AI Servo or AI Focus")
         ]
         for item in [
@@ -1809,7 +1797,20 @@ extension MainViewController {
             hint: "The R8 has an in-camera focus-bracketing mode, but Build 65 did not validate a remote PTP control.",
             value: "Camera menu", locked: "Not available through validated remote control", action: nil
         ))
-        SettingsSection(title: "Focus & Zoom", rows: focusRows),
+        return [
+            SettingsSection(title: "Exposure & Image", rows: [
+                camRow(.shutter, "Shutter Speed", "Exposure time. May be locked by HF Anti-Flicker"),
+                camRow(.aperture, "Aperture", "Iris opening"),
+                camRow(.iso, "ISO", "Sensor sensitivity"),
+                camRow(.wb, "White Balance", "Colour of the light"),
+                camRow(.meteringMode, "Metering", "How exposure is measured"),
+                camRow(.driveMode, "Drive", "Single, continuous or timer"),
+                camRow(.ev, "Exposure Compensation", "In-camera exposure compensation"),
+                camRow(.pictureStyle, "Picture Style", "In-camera look"),
+                SettingsRow(title: "Bulb Timer",
+                            hint: "Remote held-shutter timing was not validated in Build 65; use the R8's own Bulb Timer menu.",
+                            value: "Camera menu", locked: "Not yet remotely controllable", action: nil)]),
+                SettingsSection(title: "Focus & Zoom", rows: focusRows),
             SettingsSection(title: "Video & Monitor", rows: [
                 open("Video Format / FPS / IS", "Select 4K or FHD, frame rate, Movie Digital IS and 180° shutter") { $0.presentVideoFormatSheet() },
                 SettingsRow(title: "Live View Poll Rate", hint: "60 Hz by default on modern devices; 30 Hz fallback on low-memory hardware.",
