@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.02 (post-Build 65 source changes; awaiting CI and device verification)
+- Corrected the full-screen HUD's left/right corner placement using the root view's explicit safe-area insets and clamped the four groups to the visible preview.
+- Removed the unverified extra Touch AF coordinate transform exposed by Build 65; tap points now go to the camera using the normalized displayed-image coordinate.
+- Paused live-view scheduling during documented Canon EOS descriptor scans, added quiet spacing/retries, and resumed live view afterwards to reduce the Build 65 0x2019 Camera Busy storm.
+- Added measured live-view FPS, unique-frame FPS and camera/cable transfer time to camera telemetry and Settings.
+- Replaced the old open-ended Timelapse cycle with configurable app-side interval capture: start delay, interval, shot count and stop.
+- Added Card Browser multi-select, sequential batch downloads, file-count progress and stop-after-current-file behavior.
+- Grouped camera-reported AF Method, Continuous AF and Movie Servo AF under Focus & Zoom only when the camera returns choices; labelled phone-side Vision person tracking separately from Canon Eye Detection.
+- Documented camera-side focus bracketing, Bulb timer and audio controls as unavailable remotely until their R8 PTP controls are verified.
+- Corrected Color Space raw-value decoding (1=sRGB, 2=Adobe RGB) and Auto Power Off raw values (durations in seconds).
+
 ## 1.02 (build 59 changes; awaiting camera verification)
 - Added a single-in-flight guard for PTP event polling so a slow or unanswered GetEvent request cannot accumulate redundant polls during long standby sessions. This hardens the queue but does not establish the root cause of camera Err70.
 
