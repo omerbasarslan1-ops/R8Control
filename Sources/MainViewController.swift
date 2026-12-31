@@ -841,6 +841,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         present(sheet, animated: true)
     }
     private var slowLoggedAt = Date.distantPast
+    private var lastPhoneProcessingMilliseconds: Double?
     func cameraFrame(_ jpeg: Data) {
         // Keep the newest frame that arrives while one is being drawn instead of dropping it.
         if processing { waitingFrame = jpeg; return }
@@ -866,6 +867,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
             DispatchQueue.main.async {
                 self.processing = false
                 let ms = 1000 * Date().timeIntervalSince(began)
+                self.lastPhoneProcessingMilliseconds = ms
                 if ms > 33, Date().timeIntervalSince(self.slowLoggedAt) > 5 {
                     self.slowLoggedAt = Date()
                     DebugLog.shared.add(String(format: "LV phone processing %.0f ms per frame (over 33 ms)", ms))
@@ -939,9 +941,13 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
                 parts.append(String(format: "LV %.0f", measured))
             }
             if let transfer = cam.transferMilliseconds {
-                parts.append(String(format: "%.0fms", transfer))
+                parts.append(String(format: "USB %.0fms", transfer))
             }
             if cam.overheatWarning { parts.append("⚠") }
+        }
+        if let phoneMS = lastPhoneProcessingMilliseconds {
+            parts.append(String(format: "APP %.0fms", phoneMS))
+        }
         }
         UIDevice.current.isBatteryMonitoringEnabled = true
         let level = UIDevice.current.batteryLevel
@@ -1702,9 +1708,10 @@ extension MainViewController {
     private func liveViewDiagnosticText() -> String {
         guard let telemetry = latestTelemetry,
               let rate = telemetry.uniqueLiveViewFPS ?? telemetry.liveViewFPS else { return "--" }
-        let ms = telemetry.transferMilliseconds.map { Int($0.rounded()) }
-        return ms.map { String(format: "%.1f fps · %d ms", rate, $0) }
-            ?? String(format: "%.1f fps", rate)
+        var parts = [String(format: "%.1f fps", rate)]
+        if let ms = telemetry.transferMilliseconds { parts.append("USB \(Int(ms.rounded())) ms") }
+        if let phoneMS = lastPhoneProcessingMilliseconds { parts.append("APP \(Int(phoneMS.rounded())) ms") }
+        return parts.joined(separator: " · ")
     }
 
     private func settingsSections() -> [SettingsSection] {
@@ -1784,7 +1791,7 @@ extension MainViewController {
         }
         focusRows.append(SettingsRow(
             title: "Person Tracking AF (iPhone Vision)",
-            hint: "Phone-side human detection sends AF points; this is not Canon Eye Detection.",
+            hint: "Phone-side human detection sends AF points while Auto Capture is armed; this is not Canon Eye Detection.",
             value: onOff(trackAFWithPerson), locked: nil
         ) { [weak self] _, _ in
             guard let self = self else { return }
