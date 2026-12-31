@@ -73,6 +73,17 @@ final class USBCamera: Camera {
     private var rawValues: [UInt32: UInt32] = [:]
     private var lastJpeg = Data()
     private var statUnique = 0
+    private var newFrames = 0
+    private var listLogged = Data()
+
+    // MARK: Stills/movie and shutter type (0xD1C2 FixedMovie and 0xD21A ShutterType in libgphoto2)
+    private let movieSwitchProp: UInt32 = 0xD1C2
+    private let shutterTypeProp: UInt32 = 0xD21A
+    private var shutterTypeValues: [UInt32] = []
+    private var testing = false
+    private var modeDirty = false
+    /// 30 Hz is the default on every launch; 60 Hz only for testing.
+    static var fastLiveView = false
 
     // MARK: Shooting mode and movie switch (codes verified in libgphoto2)
     private var modeValues: [UInt32] = []
@@ -233,6 +244,8 @@ final class USBCamera: Camera {
         queue.removeAll()
         latestWrite.removeAll()
         lastRecordingState = false
+        testing = false
+        USBCamera.fastLiveView = false
     }
 
     func pauseLiveView() { liveViewPaused = true }
@@ -442,14 +455,14 @@ final class USBCamera: Camera {
                 self.delegate?.cameraFrame(jpeg)
                 // Pace from when the frame was requested, so transfer time is not added on top.
                 let took = Date().timeIntervalSince(requested)
-                delay = max(0.001, 1.0 / 31.0 - took)
-                if jpeg != self.lastJpeg { self.statUnique += 1; self.lastJpeg = jpeg }
+                delay = max(0.001, 1.0 / (USBCamera.fastLiveView ? 61.0 : 31.0) - took)
+                if jpeg != self.lastJpeg { self.statUnique += 1; self.newFrames += 1; self.lastJpeg = jpeg }
                 self.statFrames += 1
                 self.statTransfer += took
                 let span = Date().timeIntervalSince(self.statStart)
                 if span >= 5 {
-                    DebugLog.shared.add(String(format: "LV rate %.1f fps (%.1f new), camera+cable %.0f ms per frame",
-                                               Double(self.statFrames) / span, Double(self.statUnique) / span, 1000 * self.statTransfer / Double(self.statFrames)))
+                    DebugLog.shared.add(String(format: "LV rate %.1f fps (%.1f new), camera+cable %.0f ms per frame, %d Hz poll",
+                                               Double(self.statFrames) / span, Double(self.statUnique) / span, 1000 * self.statTransfer / Double(self.statFrames), USBCamera.fastLiveView ? 60 : 30))
                     self.statStart = Date(); self.statFrames = 0; self.statTransfer = 0; self.statUnique = 0
                 }
             }
@@ -527,6 +540,17 @@ final class USBCamera: Camera {
                         seenRecords[key] = raw
                         DebugLog.shared.add("REC \(key) size \(size): \(raw)")
                     }
+                }
+                if prop == 0xD20D, type == 0xC18A { logFormatList() }
+                if type == 0xC18A, prop == shutterTypeProp, size >= 20 {
+                    let n = Int(d.le32(offset + 16))
+                    if n < 16, 20 + n * 4 <= size {
+                        shutterTypeValues = (0..<n).map { d.le32(offset + 20 + $0 * 4) }
+                        DebugLog.shared.add("Shutter type values: \(shutterTypeValues)")
+                    }
+                }
+                if type == 0xC189, prop == movieSwitchProp || prop == shutterTypeProp || prop == 0xD20D {
+                    modeDirty = true
                 }
                 if prop == 0xD105 || prop == 0xD1BB {
                     if prop == 0xD105, type == 0xC189 { modeValue = d.le32(offset + 12) }
@@ -606,6 +630,7 @@ final class USBCamera: Camera {
             offset += size
         }
         for s in changed { publish(s) }
+        if modeDirty { modeDirty = false; delegate?.cameraModeChanged() }
     }
 
     private func syncDynamicBindings() {
@@ -768,9 +793,7 @@ final class USBCamera: Camera {
     }
 
     func setVideoSystem(_ system: VideoSystem) {
-        // 0xD1BC is LvViewTypeSelect, not NTSC/PAL Video System; guide user directly to R8 menu
-        DebugLog.shared.add("USB VideoSystem \(system.rawValue) (menu only)")
-        delegate?.cameraStatus("Change \(system.rawValue) in R8 menu (Setup → Video system)")
+        switchVideoSystem(to: system)
     }
 
     func listCardMedia(_ done: @escaping ([CardMediaItem], String?) -> Void) {
@@ -912,6 +935,14 @@ protocol ModeSwitching: AnyObject {
     var videoFormat: String { get }
     var videoFormats: [String] { get }
     func setVideoFormat(_ index: Int)
+    func setVideoFormat(size: String, rate: String)
+    var isStills: Bool { get }
+    var shutterType: String { get }
+    func toggleShutterType()
+    var qualityLabel: String { get }
+    func cycleQuality()
+    var currentSystem: VideoSystem? { get }
+    func switchVideoSystem(to system: VideoSystem)
     func runSelfTest()
 }
 
@@ -919,11 +950,14 @@ protocol ModeSwitching: AnyObject {
 extension USBCamera: ModeSwitching {}
 
 extension USBCamera {
+    /// Each entry is 40 bytes. Word 1: frame rate x100. Word 2: 5 looks like 4K and 0 like Full HD.
+    private func sizeName(_ e: Data) -> String {
+        return e.le32(8) == 5 ? "4K" : (e.le32(8) == 0 ? "FHD" : "Size \(e.le32(8))")
+    }
+    private func rateName(_ e: Data) -> String { return String(format: "%.2fp", Double(e.le32(4)) / 100) }
     private func formatName(_ e: Data) -> String {
         guard e.count == 40 else { return "Not reported" }
-        // Word 2: frame rate x100. Word 3: 5 looks like 4K and 0 like Full HD (to be confirmed on camera).
-        let size = e.le32(8) == 5 ? "4K" : (e.le32(8) == 0 ? "FHD" : "Size \(e.le32(8))")
-        return String(format: "%@ %.2fp", size, Double(e.le32(4)) / 100)
+        return "\(sizeName(e)) \(rateName(e))"
     }
     var videoFormat: String { return formatName(formatNow) }
     var videoFormats: [String] {
@@ -933,50 +967,270 @@ extension USBCamera {
             return earlier == 0 ? name : "\(name) (option \(earlier + 1))"
         }
     }
-    func setVideoFormat(_ index: Int) {
-        guard formatList.indices.contains(index) else { return }
-        var out = Data()
-        out.appendLE(UInt32(48))
-        out.appendLE(UInt32(0xD20D))
-        out.append(formatList[index])
-        send(Op.setValue, [], out: out, highPriority: true, retries: 4) { [weak self] _, code in
-            DebugLog.shared.add("Video format set -> \(PTPCode.describe(code))")
-            if code != PTPCode.ok { self?.delegate?.cameraStatus("Camera refused that format") }
+
+    private func hex(_ d: Data) -> String { return d.map { String(format: "%02X", $0) }.joined() }
+
+    /// The normal record log stops at 64 bytes, so print every entry of a new list.
+    private func logFormatList() {
+        let all = formatList.reduce(into: Data()) { $0.append($1) }
+        guard formatList.count > 1, all != listLogged else { return }
+        listLogged = all
+        DebugLog.shared.add("FMT LIST \(formatList.count) entries")
+        for (i, e) in formatList.enumerated() {
+            DebugLog.shared.add("FMT \(i) \(formatName(e)): \(hex(e))")
+        }
+        if let system = system(of: formatList) {
+            UserDefaults.standard.set(formatList, forKey: "r8.fmt.\(system.rawValue)")
         }
     }
 
+    private func system(of entries: [Data]) -> VideoSystem? {
+        let rates = Set(entries.filter { $0.count == 40 }.map { $0.le32(4) })
+        if !rates.isDisjoint(with: [2500, 5000, 10000, 15000]) { return .pal }
+        if !rates.isDisjoint(with: [2398, 2997, 5994, 11988, 17982]) { return .ntsc }
+        return nil
+    }
+    var currentSystem: VideoSystem? { return system(of: [formatNow]) }
+
+    private func writeFormat(_ entry: Data, done: @escaping (UInt16) -> Void = { _ in }) {
+        var out = Data()
+        out.appendLE(UInt32(48))
+        out.appendLE(UInt32(0xD20D))
+        out.append(entry)
+        send(Op.setValue, [], out: out, highPriority: true, retries: 4) { [weak self] _, code in
+            DebugLog.shared.add("Video format set \(self?.formatName(entry) ?? "") -> \(PTPCode.describe(code))")
+            if code != PTPCode.ok { self?.delegate?.cameraStatus("Camera refused that format") }
+            done(code)
+        }
+    }
+
+    func setVideoFormat(_ index: Int) {
+        guard formatList.indices.contains(index) else { return }
+        writeFormat(formatList[index])
+    }
+
+    /// Keeps the current quality variant when the camera offers it at the new size and rate.
+    func setVideoFormat(size: String, rate: String) {
+        let matches = formatList.filter { sizeName($0) == size && rateName($0) == rate }
+        let tail = formatNow.dropFirst(12)
+        if let entry = matches.first(where: { $0.dropFirst(12) == tail }) ?? matches.first { writeFormat(entry) }
+    }
+
+    private var qualityVariants: [Data] {
+        return formatList.filter { formatName($0) == videoFormat }
+    }
+    var qualityLabel: String {
+        let variants = qualityVariants
+        guard let i = variants.firstIndex(of: formatNow) else { return "--" }
+        return "\(i + 1)/\(variants.count)"
+    }
+    func cycleQuality() {
+        let variants = qualityVariants
+        guard variants.count > 1, let i = variants.firstIndex(of: formatNow) else {
+            delegate?.cameraStatus("Camera offers one quality for this format")
+            return
+        }
+        writeFormat(variants[(i + 1) % variants.count])
+    }
+
+    // MARK: PAL / NTSC (experimental)
+    /// There is no known property for the video system. This writes a format captured from the other
+    /// system and then reads back what the camera actually did.
+    private func entryForSystem(_ system: VideoSystem) -> Data? {
+        guard formatNow.count == 40,
+              let saved = UserDefaults.standard.array(forKey: "r8.fmt.\(system.rawValue)") as? [Data] else { return nil }
+        let pairs: [UInt32: UInt32] = system == .pal ? [5994: 5000, 2997: 2500, 2398: 2500] : [5000: 5994, 2500: 2997]
+        let wanted = pairs[formatNow.le32(4)]
+        let sameSize = saved.filter { $0.count == 40 && $0.le32(8) == formatNow.le32(8) }
+        return sameSize.first(where: { $0.le32(4) == wanted && $0.dropFirst(12) == formatNow.dropFirst(12) })
+            ?? sameSize.first(where: { $0.le32(4) == wanted }) ?? sameSize.first
+    }
+
+    func switchVideoSystem(to target: VideoSystem) {
+        guard currentSystem != target else { return }
+        guard let entry = entryForSystem(target) else {
+            delegate?.cameraStatus("Set \(target.rawValue) once on the camera so the app can learn its formats")
+            return
+        }
+        writeFormat(entry) { [weak self] _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                guard let self = self, self.running else { return }
+                let ok = self.currentSystem == target
+                DebugLog.shared.add("SYSTEM \(target.rawValue) probe -> \(ok ? "PASS" : "FAIL")")
+                self.delegate?.cameraStatus(ok ? "Switched to \(target.rawValue)"
+                    : "Camera kept its system. Use Setup → Video system")
+                self.delegate?.cameraModeChanged()
+            }
+        }
+    }
+
+    // MARK: Stills / shutter type
+    var isStills: Bool { return rawValues[movieSwitchProp] == 0 }
+    var shutterType: String {
+        switch rawValues[shutterTypeProp] {
+        case 0: return "EFCS"
+        case 3: return "ELEC"
+        default: return "--"
+        }
+    }
+    func toggleShutterType() {
+        guard isStills, let now = rawValues[shutterTypeProp] else {
+            delegate?.cameraStatus("Shutter type is a stills mode setting")
+            return
+        }
+        let next: UInt32 = now == 3 ? 0 : 3
+        guard shutterTypeValues.isEmpty || shutterTypeValues.contains(next) else {
+            delegate?.cameraStatus("Camera has locked the shutter type")
+            return
+        }
+        setProp(shutterTypeProp, next) { [weak self] ok, code in
+            DebugLog.shared.add("Shutter type \(next) -> \(PTPCode.describe(code))")
+            if !ok { self?.delegate?.cameraStatus("Shutter type refused: \(PTPCode.describe(code))") }
+        }
+    }
+
+    // MARK: Self test
     /// Changes each control, checks the camera reports the change, then puts the old value back.
     func runSelfTest() {
-        var steps: [() -> Void] = []
-        DebugLog.shared.add("TEST start")
+        guard running, !testing else { return }
+        guard !lastRecordingState else {
+            delegate?.cameraStatus("Stop recording before the self test")
+            return
+        }
+        testing = true
+        let startedInStills = isStills
+        DebugLog.shared.add("TEST start: \(startedInStills ? "stills" : "movie"), \(videoFormat), shutter type \(shutterType)")
+
+        runSteps(exposureSteps()) { [weak self] in self?.testBothModes(startedInStills) }
+    }
+
+    /// Mode tests run in the current mode first, then the other one, then the camera is switched back.
+    private func testBothModes(_ startedInStills: Bool) {
+        runSteps(modeSteps(stills: startedInStills)) { [weak self] in
+            self?.runSteps([TestStep(4) { self?.setMovieMode(startedInStills) }]) {
+                self?.testOtherMode(startedInStills)
+            }
+        }
+    }
+
+    private func testOtherMode(_ startedInStills: Bool) {
+        runSteps(modeSteps(stills: !startedInStills)) { [weak self] in
+            guard let self = self else { return }
+            let back = TestStep(4) { [weak self] in self?.setMovieMode(!startedInStills) }
+            self.runSteps([back] + self.finalSteps()) { [weak self] in
+                self?.testing = false
+                DebugLog.shared.add("TEST done")
+                self?.delegate?.cameraStatus("Self test done: see Live Debug Log")
+            }
+        }
+    }
+
+    private func modeSteps(stills: Bool) -> [TestStep] {
+        return stills ? shutterTypeSteps() : formatSteps()
+    }
+
+    /// Runs the action, then waits `wait` seconds before the next one.
+    private struct TestStep {
+        let wait: TimeInterval
+        let run: () -> Void
+        init(_ wait: TimeInterval, _ run: @escaping () -> Void) { self.wait = wait; self.run = run }
+    }
+
+    private func runSteps(_ steps: [TestStep], then: @escaping () -> Void) {
+        guard running, !lastRecordingState else {
+            testing = false
+            USBCamera.fastLiveView = false
+            DebugLog.shared.add("TEST aborted")
+            return
+        }
+        guard let first = steps.first else { then(); return }
+        first.run()
+        DispatchQueue.main.asyncAfter(deadline: .now() + first.wait) { [weak self] in
+            self?.runSteps(Array(steps.dropFirst()), then: then)
+        }
+    }
+
+    private func exposureSteps() -> [TestStep] {
+        var steps: [TestStep] = []
         for setting in [Setting.iso, .shutter, .aperture, .wb] {
             guard let prop = props[setting], let old = rawValues[prop],
                   let other = (available[setting] ?? []).first(where: { $0 != old }) else {
                 DebugLog.shared.add("TEST \(setting.title) SKIP (camera offers no other value)")
                 continue
             }
-            steps.append { [weak self] in self?.setProp(prop, other) }
-            steps.append { [weak self] in
+            steps.append(TestStep(2) { [weak self] in self?.setProp(prop, other) })
+            steps.append(TestStep(1) { [weak self] in
                 DebugLog.shared.add("TEST \(setting.title) \(self?.rawValues[prop] == other ? "PASS" : "FAIL")")
                 self?.setProp(prop, old)
-            }
+            })
+        }
+        return steps
+    }
+
+    /// Counts new live view frames over 4 seconds.
+    private func measureSteps(_ label: @escaping () -> String) -> [TestStep] {
+        var start = 0
+        return [TestStep(4) { [weak self] in start = self?.newFrames ?? 0 },
+                TestStep(0) { [weak self] in
+                    guard let self = self else { return }
+                    DebugLog.shared.add(String(format: "TEST %@: %.1f new fps", label(), Double(self.newFrames - start) / 4))
+                }]
+    }
+
+    private func formatSteps() -> [TestStep] {
+        guard !isStills, formatNow.count == 40, !formatList.isEmpty else {
+            DebugLog.shared.add("TEST Video formats SKIP (not in movie mode or no list)")
+            return []
         }
         let old = formatNow
-        if let other = formatList.firstIndex(where: { $0 != old }), let back = formatList.firstIndex(of: old) {
-            steps.append { [weak self] in self?.setVideoFormat(other) }
-            steps.append { [weak self] in
-                DebugLog.shared.add("TEST Video format \(self?.formatNow == self?.formatList.dropFirst(other).first ? "PASS" : "FAIL")")
-                self?.setVideoFormat(back)
-            }
-        } else { DebugLog.shared.add("TEST Video format SKIP") }
-        steps.append { [weak self] in self?.setCameraZoom(level: 5) }
-        steps.append { [weak self] in self?.setCameraZoom(level: 1) }
-        steps.append { [weak self] in
-            DebugLog.shared.add("TEST done")
-            self?.delegate?.cameraStatus("Self test done: see Live Debug Log")
+        var steps: [TestStep] = []
+        for (i, entry) in formatList.enumerated() {
+            let name = formatName(entry)
+            steps.append(TestStep(3) { [weak self] in self?.writeFormat(entry) })
+            steps.append(TestStep(0) { [weak self] in
+                DebugLog.shared.add("TEST FMT \(i) \(name) \(self?.formatNow == entry ? "PASS" : "FAIL")")
+            })
+            steps += measureSteps { "FMT \(i) \(name) live view" }
         }
-        for (i, step) in steps.enumerated() {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0 * Double(i), execute: step)
+        steps.append(TestStep(3) { [weak self] in self?.writeFormat(old) })
+
+        // The camera sends no more frames than it records, so measure 60 Hz at its fastest rate.
+        if let fastest = formatList.max(by: { $0.le32(4) < $1.le32(4) }) {
+            steps.append(TestStep(3) { [weak self] in self?.writeFormat(fastest) })
         }
+        steps.append(TestStep(3) { USBCamera.fastLiveView = true })
+        steps += measureSteps { [weak self] in "60 Hz poll at \(self?.videoFormat ?? "")" }
+        steps.append(TestStep(1) { USBCamera.fastLiveView = false })
+        steps.append(TestStep(3) { [weak self] in self?.writeFormat(old) })
+
+        let other: VideoSystem = currentSystem == .pal ? .ntsc : .pal
+        if let probe = entryForSystem(other) {
+            steps.append(TestStep(4) { [weak self] in self?.writeFormat(probe) })
+            steps.append(TestStep(4) { [weak self] in
+                DebugLog.shared.add("TEST SYSTEM \(other.rawValue) \(self?.currentSystem == other ? "PASS" : "FAIL")")
+                self?.writeFormat(old)
+            })
+        } else {
+            DebugLog.shared.add("TEST SYSTEM \(other.rawValue) SKIP (set it once on the camera first)")
+        }
+        return steps
+    }
+
+    private func shutterTypeSteps() -> [TestStep] {
+        guard isStills, let old = rawValues[shutterTypeProp] else {
+            DebugLog.shared.add("TEST Shutter type SKIP (camera did not enter stills mode)")
+            return []
+        }
+        let other: UInt32 = old == 3 ? 0 : 3
+        return [TestStep(3) { [weak self] in self?.toggleShutterType() },
+                TestStep(3) { [weak self] in
+                    guard let self = self else { return }
+                    DebugLog.shared.add("TEST Shutter type \(self.rawValues[self.shutterTypeProp] == other ? "PASS" : "FAIL")")
+                    self.toggleShutterType()
+                }]
+    }
+
+    private func finalSteps() -> [TestStep] {
+        return [5, 10, 1].map { level in TestStep(2) { [weak self] in self?.setCameraZoom(level: level) } }
     }
 }

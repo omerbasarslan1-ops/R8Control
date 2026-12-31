@@ -64,11 +64,14 @@ protocol CameraDelegate: AnyObject {
     func cameraRecording(_ on: Bool)
     func cameraTelemetry(_ telemetry: CameraTelemetry)
     func cameraAFBox(_ rect: CGRect)
+    /// Stills/movie switch, shutter type or video format changed.
+    func cameraModeChanged()
 }
 
 extension CameraDelegate {
     func cameraTelemetry(_ telemetry: CameraTelemetry) {}
     func cameraAFBox(_ rect: CGRect) {}
+    func cameraModeChanged() {}
 }
 
 /// All methods and callbacks run on the main queue.

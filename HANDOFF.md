@@ -5,12 +5,17 @@ Rules: Swift 5 + Obj-C, xcodegen, iOS 12 target. Never guess PTP codes. Never wr
 Update this file with every change; the build adds the build number and recent commits, and attaches it to the release.
 
 ## Where we are
-- Version 1.0 Beta 1 (build 50). Set the version in VERSION and Support/Info.plist; next is 1.01. Add each release to CHANGELOG.md.
-- Video format set returned OK on camera in build 49. 4K/FHD labels still to be confirmed.
-- Untested: main screen RES, FPS, PHOTO keys and Self Test.
+- Version 1.01. Set the version in VERSION and Support/Info.plist. Add each release to CHANGELOG.md.
+- Nothing in 1.01 has run on a camera or been compiled outside CI yet.
 - Do not throttle or drop frames in `cameraFrame`.
 
-## Next phases
-1. Test the new keys and run Self Test.
-2. 1.01: shutter-style record button, mode dial, value dials.
-3. iPad mini 2 speed, then Wi-Fi.
+## Findings from the build 50 log
+- In movie mode, live view rate follows the recording rate: about 24 fps at 23.98p, 25 at 25p, 29.5 at 29.97p/59.94p (our 31 Hz poll caps it).
+- Video format list had 12 entries (NTSC) and 8 (PAL): likely sizes x rates x 2 qualities, with no 100-180p entries.
+- 0xD1C2: 1 movie, 0 stills. 0xD21A: 0 EFCS, 3 electronic (both match libgphoto2).
+- No property seen for the video system: only 0xD20D changed when it was switched on the camera.
+
+## Next
+1. Set PAL once and NTSC once on the camera, run Self Test, read the FMT and TEST lines.
+2. Turn High Frame Rate on in the camera and capture the log to find 100-180p.
+3. Then: shutter-style record button, mode dial, value dials, iPad mini 2 speed, Wi-Fi.

@@ -42,23 +42,14 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     private let doneEditButton = ActionButton("DONE") {}
     private enum HUDMode: Int { case normal, sidePanels, cleanFeed }
     private var hudMode: HUDMode = .normal
-    private let hudLeftRail = ButtonStrip()
-    private let hudRightRail = ButtonStrip()
+    private let hud = HUDControls(frame: .zero)
+    private let toast = UILabel()
     private let lutSplitLine = UIView()
     private let hapticDial = HapticDialOverlay(frame: .zero)
     private var lutSplitEnabled = false
     private var videoSystem: VideoSystem = .ntsc
-    private var hudRecBtn: ActionButton!
-    private var hudFpsBtn: ActionButton!
-    private var hudSysBtn: ActionButton!
-    private var hudISBtn: ActionButton!
-    private var hudShutterBtn: ActionButton!
-    private var hudIrisBtn: ActionButton!
-    private var hudIsoBtn: ActionButton!
-    private var hudLutBtn: ActionButton!
-    private var hudCamZoomBtn: ActionButton!
-    private var camZoomIndex = 0
-    private let camZoomLevels = [1, 5, 10]
+    private var camZoom = 1
+    private var lastStills = false
     private let cleanTopBar = CleanFeedTelemetryView(frame: .zero)
     private let cleanBottomBar = CleanFeedTelemetryView(frame: .zero)
     private var editingLayout = false
@@ -169,24 +160,20 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         lutSplitLine.isHidden = true
         lutSplitLine.isUserInteractionEnabled = false
         stage.addSubview(lutSplitLine)
-        hudLeftRail.vertical = true
-        hudRightRail.vertical = true
-        [hudLeftRail, hudRightRail].forEach {
-            $0.isHidden = true
-            $0.alpha = 0
-            $0.backgroundColor = UIColor(white: 0.05, alpha: 0.82)
-            $0.layer.cornerRadius = 14
-            $0.layer.borderWidth = 1
-            $0.layer.borderColor = UIColor(white: 1, alpha: 0.14).cgColor
-            $0.clipsToBounds = true
-            view.addSubview($0)
-        }
-        // No panel behind the rails, so stepping around the notch does not cover the picture.
-        [hudLeftRail, hudRightRail].forEach {
-            $0.backgroundColor = .clear
-            $0.layer.borderWidth = 0
-        }
-        buildHUDRails()
+        wireHUD()
+        view.addSubview(hud)
+        toast.font = UIFont.systemFont(ofSize: 12, weight: .bold)
+        toast.textColor = .white
+        toast.textAlignment = .center
+        toast.adjustsFontSizeToFitWidth = true
+        toast.backgroundColor = UIColor(white: 0, alpha: 0.65)
+        toast.layer.cornerRadius = 13
+        toast.clipsToBounds = true
+        toast.alpha = 0
+        view.addSubview(toast)
+        // A 180° turn keeps the same size, so ask for layout to move the HUD to the other side.
+        NotificationCenter.default.addObserver(self, selector: #selector(orientationFlipped),
+                                               name: UIApplication.didChangeStatusBarOrientationNotification, object: nil)
         view.addSubview(hapticDial)
 
         tools.vertical = true
@@ -689,6 +676,8 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         camera = next
         next.delegate = self
         next.connect()
+        camZoom = 1
+        refreshHUDRailLabels()
     }
 
     private func chooseConnection() {
@@ -758,7 +747,22 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     }
 
     // MARK: CameraDelegate
-    func cameraStatus(_ text: String) { status.text = text }
+    func cameraStatus(_ text: String) {
+        status.text = text
+        if hudMode == .sidePanels { showToast(text) }
+    }
+
+    func cameraModeChanged() { refreshHUDRailLabels() }
+
+    private func showToast(_ text: String) {
+        toast.text = text
+        let w = min(stage.frame.width - 24, ceil(toast.intrinsicContentSize.width) + 28)
+        toast.frame = CGRect(x: stage.frame.midX - w / 2, y: view.bounds.height - max(14, view.safeAreaInsets.bottom) - 30, width: w, height: 26)
+        view.bringSubviewToFront(toast)
+        toast.layer.removeAllAnimations()
+        toast.alpha = 1
+        UIView.animate(withDuration: 0.3, delay: 2.5, options: [.allowUserInteraction], animations: { self.toast.alpha = 0 }, completion: nil)
+    }
 
     func cameraTelemetry(_ telemetry: CameraTelemetry) {
         latestTelemetry = telemetry
@@ -800,23 +804,12 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
 
     private var waitingFrame: Data?
 
-    // MARK: Home screen capture and format keys
-    private var hudPhotoBtn: ActionButton!
-    private var hudResBtn: ActionButton!
-    private var hudRateBtn: ActionButton!
-
+    // MARK: HUD format keys
     /// "4K 29.97p" -> ("4K", "29.97p")
     private func formatParts(_ name: String) -> (size: String, rate: String) {
         let base = name.components(separatedBy: " (option")[0]
         guard let cut = base.range(of: " ", options: .backwards) else { return ("--", "--") }
         return (String(base[..<cut.lowerBound]), String(base[cut.upperBound...]))
-    }
-
-    private func refreshFormatKeys() {
-        let now = formatParts((camera as? ModeSwitching)?.videoFormat ?? "")
-        for (key, title) in [(hudResBtn, "RES\n\(now.size)"), (hudRateBtn, "FPS\n\(now.rate)")] {
-            if let key = key, key.title(for: .normal) != title { key.setTitle(title, for: .normal) }
-        }
     }
 
     private func pickFormat(resolution: Bool, from key: UIView) {
@@ -833,13 +826,13 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
             if shown.contains(value) || (!resolution && part.size != now.size) { continue }
             shown.append(value)
             // Keep the other half of the format when the camera offers that pair.
-            let index = all.firstIndex(where: { resolution ? ($0.size == value && $0.rate == now.rate) : ($0.size == now.size && $0.rate == value) })
-                ?? all.firstIndex(where: { $0.size == value })
-            guard let pick = index else { continue }
+            let pair = all.contains(where: { $0.size == value && $0.rate == now.rate })
+            let size = resolution ? value : now.size
+            let rate = resolution ? (pair ? now.rate : part.rate) : value
             let mark = value == (resolution ? now.size : now.rate) ? "✓ " : ""
             sheet.addAction(UIAlertAction(title: mark + value, style: .default) { _ in
                 UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
-                usb.setVideoFormat(pick)
+                usb.setVideoFormat(size: size, rate: rate)
             })
         }
         sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
@@ -927,7 +920,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     private func tick() {
         fps = frames
         frames = 0
-        refreshFormatKeys()
+        refreshHUDRailLabels()
         var elapsed = 0
         if let start = recordStart {
             elapsed = max(0, Int(Date().timeIntervalSince(start)))
@@ -992,34 +985,23 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         tools.itemSize = CGSize(width: isPad ? 90 : 70, height: isPad ? 48 : 42)
         actions.itemSize = CGSize(width: isPad ? 90 : 70, height: isPad ? 52 : 46)
 
-        let railW: CGFloat = isPad ? 84 : 68
-        let railTop: CGFloat = max(8, view.safeAreaInsets.top + 4)
-        let railBottom: CGFloat = max(8, view.safeAreaInsets.bottom + 4)
-        let railH = max(80, view.bounds.height - railTop - railBottom)
-        hudLeftRail.itemSize = CGSize(width: railW - 8, height: isPad ? 52 : 44)
-        hudRightRail.itemSize = CGSize(width: railW - 8, height: isPad ? 52 : 44)
-        // Rails stay at the edges; only buttons beside the notch step inward around it.
         let orientation: UIInterfaceOrientation
         if #available(iOS 13.0, *), let sceneOrient = view.window?.windowScene?.interfaceOrientation {
             orientation = sceneOrient
         } else {
             orientation = UIApplication.shared.statusBarOrientation
         }
-        let notchLeft = orientation == .landscapeRight
-        let inset = notchLeft ? view.safeAreaInsets.left : view.safeAreaInsets.right
-        let shift: CGFloat = (!isPad && inset >= 44 && orientation.isLandscape) ? inset - 6 : 0
-        let leftShift = notchLeft ? shift : 0
-        let rightShift = notchLeft ? 0 : shift
-        hudLeftRail.frame = CGRect(x: 6, y: railTop, width: railW + leftShift, height: railH)
-        hudRightRail.frame = CGRect(x: view.bounds.width - railW - 6 - rightShift, y: railTop, width: railW + rightShift, height: railH)
-        let band = (view.bounds.midY - 88 - railTop)...(view.bounds.midY + 88 - railTop)
-        hudLeftRail.setNotch(shift: leftShift, band: band)
-        hudRightRail.setNotch(shift: -rightShift, band: band)
+        // landscapeRight has the notch on the left. Without a notch the main key goes on the right.
+        let notchLeft = !isPad && orientation == .landscapeRight
+        hud.frame = view.bounds
+        hud.arrange(notchLeft: notchLeft)
 
         let video: CGRect
         if hudMode == .sidePanels {
-            let insetX = railW + 10
-            video = CGRect(x: insetX, y: 0, width: max(80, view.bounds.width - insetX * 2), height: view.bounds.height)
+            let mainW = hud.mainSideWidth
+            let controlW = hud.controlSideWidth(landscape: view.bounds.width > view.bounds.height)
+            video = CGRect(x: notchLeft ? mainW : controlW, y: 0,
+                           width: max(80, view.bounds.width - mainW - controlW), height: view.bounds.height)
         } else if landscape {
             tools.frame = CGRect(x: area.minX + 4, y: area.minY + topBarH + 4, width: side, height: area.height - topBarH - 8)
             actions.frame = CGRect(x: area.maxX - side - 4, y: area.minY + topBarH + 4, width: side, height: area.height - topBarH - 8)
@@ -1047,6 +1029,11 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
                                     width: settingsBar.frame.width, height: 64)
 
         stage.frame = video
+        if hudMode == .sidePanels {
+            recPill.frame = CGRect(x: video.midX - recPill.frame.width / 2, y: max(6, view.safeAreaInsets.top + 2),
+                                   width: recPill.frame.width, height: recPill.frame.height)
+            view.bringSubviewToFront(recPill)
+        }
         lutSplitLine.frame = CGRect(x: video.width / 2 - 1, y: 0, width: 2, height: video.height)
         stage.layer.cornerRadius = hidden ? 0 : (isPad ? 16 : 12)
         let histW: CGFloat = isPad ? 176 : 128
@@ -1109,19 +1096,19 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         recPill.isHidden = showClean
         let normalViews: [UIView] = [tools, actions, settingsBar, status, timeLabel, hudToggleButton]
         if showNormal { normalViews.forEach { $0.isHidden = false } }
-        if showRails { hudLeftRail.isHidden = false; hudRightRail.isHidden = false; refreshHUDRailLabels() }
+        if showRails { hud.isHidden = false; refreshHUDRailLabels() }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
         UIView.animate(withDuration: 0.24, delay: 0, usingSpringWithDamping: 0.88, initialSpringVelocity: 0.3,
                        options: [.allowUserInteraction], animations: {
             normalViews.forEach { $0.alpha = showNormal ? 1 : 0 }
-            self.hudLeftRail.alpha = showRails ? 1 : 0
-            self.hudRightRail.alpha = showRails ? 1 : 0
+            self.hud.alpha = showRails ? 1 : 0
             self.cleanTopBar.alpha = showClean ? 1 : 0
             self.cleanBottomBar.alpha = showClean ? 1 : 0
             self.view.setNeedsLayout()
             self.view.layoutIfNeeded()
         }) { _ in
             if !showNormal { normalViews.forEach { $0.isHidden = true } }
-            if !showRails { self.hudLeftRail.isHidden = true; self.hudRightRail.isHidden = true }
+            if !showRails { self.hud.isHidden = true; self.toast.alpha = 0 }
             self.rebuildPicker()
             self.setAnimatedVisibility(self.focusPullBar, visible: self.showFocusPull && showNormal)
         }
@@ -1454,75 +1441,65 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     }
 
     // MARK: Side-Panel HUD Rails & LUT Split
-    private func buildHUDRails() {
-        hudRecBtn = ActionButton("● REC") { [weak self] in
-            guard let s = self else { return }
-            s.haptic.impactOccurred()
-            s.camera?.setRecording(!s.recording)
-        }
-        hudRecBtn.isTally = true
-        hudFpsBtn = ActionButton("4K/FPS\n--") { [weak self] in self?.presentVideoFormatSheet() }
-        hudSysBtn = ActionButton("SYS\nNTSC") { [weak self] in
+    private func wireHUD() {
+        hud.isHidden = true
+        hud.alpha = 0
+        hud.onSettings = { [weak self] in self?.presentSettings() }
+        hud.onMain = { [weak self] in
             guard let self = self else { return }
-            self.videoSystem = (self.videoSystem == .ntsc) ? .pal : .ntsc
-            self.camera?.setVideoSystem(self.videoSystem)
-            self.refreshHUDRailLabels()
-        }
-        hudISBtn = ActionButton("IS\n--") { [weak self] in self?.handleISTap() }
-        let hudSettingsBtn = ActionButton("⚙\nSET") { [weak self] in self?.presentSettings() }
-        hudLeftRail.pinsLastToBottom = true
-        hudPhotoBtn = ActionButton("◉\nPHOTO") { [weak self] in
             UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
-            self?.camera?.takePhoto()
+            if self.recording || !self.lastStills { self.camera?.setRecording(!self.recording) }
+            else { self.camera?.takePhoto() }
         }
-        hudResBtn = ActionButton("RES\n--") { [weak self] in
-            if let self = self { self.pickFormat(resolution: true, from: self.hudResBtn) }
-        }
-        hudRateBtn = ActionButton("FPS\n--") { [weak self] in
-            if let self = self { self.pickFormat(resolution: false, from: self.hudRateBtn) }
-        }
-        hudLeftRail.buttons = [hudRecBtn, hudPhotoBtn, hudResBtn, hudRateBtn, hudSettingsBtn]
-
-        hudShutterBtn = ActionButton("SS\n--") { [weak self] in self?.openSettingAndPrompt(.shutter) }
-        hudIrisBtn = ActionButton("IRIS\n--") { [weak self] in self?.openSettingAndPrompt(.aperture) }
-        hudIsoBtn = ActionButton("ISO\n--") { [weak self] in self?.openSettingAndPrompt(.iso) }
-        hudLutBtn = ActionButton("LUT\nOFF") { [weak self] in self?.presentLUTMenu() }
-        hudCamZoomBtn = ActionButton("ZOOM\n1x") { [weak self] in
+        hud.onKey = { [weak self] key, view in
             guard let self = self else { return }
-            let levels: [CGFloat] = [1.0, 2.0, 4.0]
-            self.camZoomIndex = (self.camZoomIndex + 1) % levels.count
-            let z = levels[self.camZoomIndex]
-            self.zoom = z
-            self.pan = .zero
-            UIView.animate(withDuration: 0.24, delay: 0, usingSpringWithDamping: 0.82, initialSpringVelocity: 0.5, options: [.allowUserInteraction], animations: {
-                self.layoutPicture()
-            }, completion: nil)
-            self.hudCamZoomBtn.setTitle("ZOOM\n\(Int(z))x", for: .normal)
-            self.haptic.impactOccurred()
+            let usb = self.camera as? ModeSwitching
+            switch key {
+            case .resolution: self.pickFormat(resolution: true, from: view)
+            case .rate: self.pickFormat(resolution: false, from: view)
+            case .quality: usb?.cycleQuality()
+            case .system: usb?.switchVideoSystem(to: usb?.currentSystem == .pal ? .ntsc : .pal)
+            case .shutter: self.openSettingAndPrompt(.shutter)
+            case .iris: self.openSettingAndPrompt(.aperture)
+            case .iso: self.openSettingAndPrompt(.iso)
+            case .wb: self.openSettingAndPrompt(.wb)
+            case .kelvin: self.openSettingAndPrompt(.kelvin)
+            case .drive: self.openSettingAndPrompt(.driveMode)
+            case .shutterType: usb?.toggleShutterType()
+            case .zoom:
+                self.camZoom = self.camZoom == 1 ? 5 : (self.camZoom == 5 ? 10 : 1)
+                self.camera?.setCameraZoom(level: self.camZoom)
+                self.refreshHUDRailLabels()
+            case .lut: self.presentLUTMenu()
+            }
         }
-        hudRightRail.buttons = [hudShutterBtn, hudIrisBtn, hudIsoBtn, hudLutBtn, hudCamZoomBtn]
     }
 
     private func refreshHUDRailLabels() {
-        guard hudRecBtn != nil else { return }
-        hudRecBtn.setTitle(recording ? "■ STOP" : "● REC", for: .normal)
-        hudRecBtn.isOn = recording
-        let rawFPS = states[.framerate]?.current ?? "--"
-        let shortFPS = rawFPS == "--" ? "--" : VideoFormatHelper.parse(rawFPS).shortLabel
-        hudFpsBtn.setTitle("FMT\n\(shortFPS)", for: .normal)
-        hudSysBtn.setTitle("SYS\n\(videoSystem.rawValue)", for: .normal)
-        let rawIS = states[.stabilization]?.current ?? "--"
-        let shortIS = rawIS == "--" ? "--" : VideoFormatHelper.normalizeIS(rawIS)
-        hudISBtn.setTitle("IS\n\(shortIS)", for: .normal)
-        hudISBtn.isOn = (shortIS == "ON" || shortIS == "ENH" || shortIS == "HIGH")
-        hudShutterBtn.setTitle("SS\n\(states[.shutter]?.current ?? "--")", for: .normal)
-        hudIrisBtn.setTitle("IRIS\n\(states[.aperture]?.current ?? "--")", for: .normal)
-        hudIsoBtn.setTitle("ISO\n\(states[.iso]?.current ?? "--")", for: .normal)
-        let lutShort = assists.lutName.count > 6 ? String(assists.lutName.prefix(6)) : assists.lutName
-        hudLutBtn.setTitle("LUT\n\(lutShort)", for: .normal)
-        hudLutBtn.isOn = assists.hasLUT
+        let usb = camera as? ModeSwitching
+        let stills = usb?.isStills ?? false
+        if stills != lastStills {
+            lastStills = stills
+            camZoom = 1
+            hapticDial.dismissSelf()
+        }
+        hud.update(stills: stills, recording: recording, showKelvin: states[.wb]?.current == "Kelvin")
+
+        let format = formatParts(usb?.videoFormat ?? "")
+        hud.setValue(.resolution, format.size)
+        hud.setValue(.rate, format.rate)
+        hud.setValue(.quality, usb?.qualityLabel ?? "--")
+        hud.setValue(.system, usb?.currentSystem?.rawValue ?? "--")
+        hud.setValue(.shutterType, usb?.shutterType ?? "--")
+        let settings: [(HUDControls.Key, Setting)] = [(.shutter, .shutter), (.iris, .aperture), (.iso, .iso),
+                                                      (.wb, .wb), (.kelvin, .kelvin), (.drive, .driveMode)]
+        for (key, setting) in settings { hud.setValue(key, states[setting]?.current ?? "--") }
+        hud.setValue(.zoom, "\(camZoom)x", on: camZoom > 1)
+        let lut = assists.lutName.count > 6 ? String(assists.lutName.prefix(6)) : assists.lutName
+        hud.setValue(.lut, lut, on: assists.hasLUT)
     }
 
+    @objc private func orientationFlipped() { view.setNeedsLayout() }
 
     private var isLegacyLowMemoryDevice: Bool {
         let info = ProcessInfo.processInfo
@@ -1543,16 +1520,6 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     private func isUSBOrPTPIPConnection() -> Bool {
         if #available(iOS 15.2, *) { return camera is USBCamera }
         return false
-    }
-
-    private func handleISTap() {
-        let options = states[.stabilization]?.options ?? []
-        if options.isEmpty {
-            if isUSBOrPTPIPConnection() { presentPropInspector() }
-            else { presentVideoFormatSheet() }
-            return
-        }
-        openSettingAndPrompt(.stabilization)
     }
 
     func presentVideoFormatSheet() {
@@ -1610,6 +1577,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     deinit {
         audioTimer?.invalidate()
         audioRecorder?.stop()
+        NotificationCenter.default.removeObserver(self)
         clock?.invalidate()
         interval?.invalidate()
         focusPullTimer?.invalidate()
@@ -1692,7 +1660,12 @@ extension MainViewController {
                     sheet.popoverPresentationController?.sourceRect = cell.bounds
                     host.present(sheet, animated: true)
                 },
-                SettingsRow(title: "Self Test", hint: "Stop recording first. Takes about 25 seconds",
+                SettingsRow(title: "60 Hz Live View Test", hint: "Polls the camera at 60 Hz instead of 30. Off at every launch",
+                            value: USBCamera.fastLiveView ? "On" : "Off", locked: nil) { _, _ in
+                    USBCamera.fastLiveView.toggle()
+                    DebugLog.shared.add("Live view poll \(USBCamera.fastLiveView ? 60 : 30) Hz")
+                },
+                SettingsRow(title: "Self Test", hint: "Stop recording first. Takes about 3 minutes",
                             value: "Run", locked: camera is ModeSwitching ? nil : "Needs a USB or Wi-Fi connection") { [weak self] host, _ in
                     (self?.camera as? ModeSwitching)?.runSelfTest()
                     host.dismiss(animated: true)
@@ -1728,7 +1701,12 @@ extension MainViewController {
                     _ = self?.toggleAudioVU()
                 },
                 open("Presets", "Save and apply favourite HUD/camera setups") { $0.presentPresets() },
-                SettingsRow(title: "Video System", hint: "NTSC or PAL", value: "Camera", locked: "Change on camera: Setup → Video system", action: nil)]),
+                SettingsRow(title: "Video System", hint: "Experimental. Set each system once on the camera first",
+                            value: (camera as? ModeSwitching)?.currentSystem?.rawValue ?? "--",
+                            locked: camera is ModeSwitching ? nil : "Needs a USB or Wi-Fi connection") { [weak self] _, _ in
+                    guard let usb = self?.camera as? ModeSwitching else { return }
+                    usb.switchVideoSystem(to: usb.currentSystem == .pal ? .ntsc : .pal)
+                }]),
             SettingsSection(title: "Connection", rows: [
                 open("Connect Camera", "USB, Wi-Fi (Same network / AP), Bluetooth or demo") { $0.chooseConnection() },
                 SettingsRow(title: "Battery Status", hint: "Camera battery and iPhone battery side by side",
