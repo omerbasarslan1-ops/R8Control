@@ -544,6 +544,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         guard let cam = camera else { return }
         if intervalRunning { stopIntervalCapture(message: "Interval stopped — opening card browser") }
         let vc = CardBrowserViewController(camera: cam)
+        vc.isRecordingProvider = { [weak self] in self?.recording ?? false }
         vc.modalPresentationStyle = .fullScreen
         present(vc, animated: true)
     }
