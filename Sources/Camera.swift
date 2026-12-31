@@ -120,6 +120,10 @@ protocol Camera: AnyObject {
     func downloadCardMedia(_ item: CardMediaItem,
                            progress: @escaping (Double) -> Void,
                            done: @escaping (URL?, String?) -> Void)
+    /// Lowers live-view polling while ImageCaptureCore is moving a file over USB.
+    func setCardTransferActive(_ active: Bool)
+    /// Cancels the currently active ImageCaptureCore file download, if any.
+    func cancelCardMediaDownload()
 }
 
 extension Camera {
@@ -139,6 +143,8 @@ extension Camera {
                            done: @escaping (URL?, String?) -> Void) {
         done(nil, "Downloads are not supported on this connection.")
     }
+    func setCardTransferActive(_ active: Bool) {}
+    func cancelCardMediaDownload() {}
 }
 
 /// Moving test picture, so every tool can be tried without a camera.
