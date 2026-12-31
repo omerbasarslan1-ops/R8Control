@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.02 (restore original interface; make HUD layouts optional)
+- Restored the original MainViewController UI as the launch/default screen; removed the startup logic that hid the existing tools, actions, settings, status, time and REC controls.
+- Kept HUD 1's full-screen aspect-fitted image and letterbox-band controls as an optional mode, and retained HUD 2's side-panel layout.
+- The HUD button/double-tap now cycles Original UI → HUD 1 → HUD 2 → Clean Feed → Original UI. Restored the original preview corner treatment and REC pill in the default interface.
+- Camera transport, PTP property handling and camera-control actions are unchanged.
+
 ## 1.02 (Build 115 refresh; no app-source changes)
 - Refreshes the IPA build from the exact HUD 1 full-screen letterbox source already compiled successfully in Build 114.
 - Build 114 completed both the unsigned iOS build and IPA packaging steps and uploaded the `R8Control-ipa` artifact. This confirms CI compilation/packaging only; real iPhone 13 and EOS R8 behavior still requires device testing.
@@ -8,7 +14,7 @@
 ## 1.02 (HUD 1 full-screen letterbox control layout; awaiting CI and device verification)
 - Changed HUD 1 to use the full screen for an aspect-fitted camera preview, preserving the source image rather than cropping it to make room for controls.
 - Moved REC/elapsed time, SET and camera controls into the actual black letterbox bands around the feed. Landscape uses compact single-column side-band controls when the gutters are narrow; portrait uses a top REC/SET row and bottom two-row control tray.
-- Kept HUD 2 as a separate side-panel mode; HUD 1 is now the default full-screen control layout.
+- Kept HUD 2 as a separate side-panel mode; HUD 1 is optional, while the original interface remains the default.
 - Layout and touch geometry require a fresh iPhone 13 portrait/landscape check.
 
 ## 1.02 (ImageCaptureCore iOS stop behavior build fix; awaiting CI)

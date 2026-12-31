@@ -40,7 +40,8 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     private let timeLabel = UILabel()
     private let hudToggleButton = ActionButton("HUD") {}
     private let doneEditButton = ActionButton("DONE") {}
-    private enum HUDMode: Int { case normal, sidePanels, cleanFeed }
+    // Preserve the original interface as the default; HUD 1 and HUD 2 are optional modes.
+    private enum HUDMode: Int { case normal, hud1, sidePanels, cleanFeed }
     private var hudMode: HUDMode = .normal
     private let hud = HUDControls(frame: .zero)
     private let toast = UILabel()
@@ -210,16 +211,6 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
 
         clock = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
         use(DemoCamera())
-        // HUD 1 starts with a full-screen, aspect-fitted feed and controls in its letterbox bands.
-        [tools, actions, settingsBar, status, timeLabel, hudToggleButton, recPill].forEach {
-            $0.isHidden = true
-            $0.alpha = 0
-        }
-        cleanTopBar.alpha = 0
-        cleanBottomBar.alpha = 0
-        hud.isHidden = false
-        hud.alpha = 1
-        refreshHUDRailLabels()
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
             if let s = self { UpdateChecker.check(from: s, silent: true) }
         }
@@ -943,7 +934,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
             elapsed = max(0, Int(Date().timeIntervalSince(start)))
         }
         recPill.update(recording: recording, elapsed: elapsed)
-        recPill.isHidden = true // HUD controls own REC state and elapsed time in both HUD layouts.
+        recPill.isHidden = hudMode != .normal
 
         var parts: [String] = ["\(fps)fps"]
         if let cam = latestTelemetry {
@@ -1023,9 +1014,9 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         hud.frame = view.bounds
 
         let video: CGRect
-        if hudMode == .normal {
-            // HUD 1: let the image use the entire display. HUD controls live in the
-            // real letterbox bands created by the aspect-fitted camera frame.
+        if hudMode == .hud1 {
+            // HUD 1: full-screen stage with controls in the letterbox bands around
+            // the aspect-fitted camera image. The original interface remains default.
             video = view.bounds
         } else if hudMode == .sidePanels {
             // HUD 2 remains the compact side-panel alternative.
@@ -1080,7 +1071,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
                               width: settingsBar.frame.width, height: isPad ? 44 : 38)
         stage.frame = video
         lutSplitLine.frame = CGRect(x: video.width / 2 - 1, y: 0, width: 2, height: video.height)
-        stage.layer.cornerRadius = (hudMode == .normal || hidden) ? 0 : (isPad ? 16 : 12)
+        stage.layer.cornerRadius = hidden ? 0 : (isPad ? 16 : 12)
         let histW: CGFloat = isPad ? 176 : 128
         let histH: CGFloat = isPad ? 88 : 64
         let waveW: CGFloat = isPad ? 240 : 180
@@ -1094,7 +1085,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         audioVU.frame = CGRect(x: video.minX + 8, y: max(video.minY + 8, video.maxY - vuH - 8), width: vuW, height: vuH)
         layoutPicture()
         let hudImageFrame: CGRect
-        if hudMode == .normal, picture.bounds.width > 0, picture.bounds.height > 0 {
+        if hudMode == .hud1, picture.bounds.width > 0, picture.bounds.height > 0 {
             // Use the fitted image rectangle rather than the full stage or a zoomed/panned frame.
             let size = picture.bounds.size
             let fitted = CGRect(x: (stage.bounds.width - size.width) / 2,
@@ -1202,35 +1193,38 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
 
     @objc private func toggleHUD() {
         if editingLayout { setEditingLayout(false) }
-        let nextRaw = (hudMode.rawValue + 1) % 3
+        let nextRaw = (hudMode.rawValue + 1) % 4
         hudMode = HUDMode(rawValue: nextRaw) ?? .normal
         hidden = (hudMode != .normal)
-        let showHUD = hudMode == .normal || hudMode == .sidePanels
+        let showNormal = hudMode == .normal
+        let showHUD = hudMode == .hud1 || hudMode == .sidePanels
         let showRails = hudMode == .sidePanels
         let showClean = hudMode == .cleanFeed
-        let legacyViews: [UIView] = [tools, actions, settingsBar, status, timeLabel, hudToggleButton, recPill]
+        let legacyViews: [UIView] = [tools, actions, settingsBar, status, timeLabel, hudToggleButton]
 
-        legacyViews.forEach {
-            $0.alpha = 0
-            $0.isHidden = true
-        }
+        // The original controls remain visible in the default mode. Dedicated HUD
+        // layouts replace them only while the user has explicitly selected a HUD.
+        if showNormal { legacyViews.forEach { $0.isHidden = false } }
+        recPill.isHidden = !showNormal
         hud.isHidden = !showHUD
         if showHUD { refreshHUDRailLabels() }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         UIView.animate(withDuration: 0.24, delay: 0, usingSpringWithDamping: 0.88, initialSpringVelocity: 0.3,
                        options: [.allowUserInteraction], animations: {
+            legacyViews.forEach { $0.alpha = showNormal ? 1 : 0 }
             self.hud.alpha = showHUD ? 1 : 0
             self.cleanTopBar.alpha = showClean ? 1 : 0
             self.cleanBottomBar.alpha = showClean ? 1 : 0
             self.view.setNeedsLayout()
             self.view.layoutIfNeeded()
         }) { _ in
+            if !showNormal { legacyViews.forEach { $0.isHidden = true } }
             if !showHUD { self.hud.isHidden = true; self.toast.alpha = 0 }
             self.cleanTopBar.isHidden = !showClean
             self.cleanBottomBar.isHidden = !showClean
             self.rebuildPicker()
         }
-        if showRails { status.text = "Side-Panel HUD" }
+        if showRails { status.text = "HUD 2 — Side Panels" }
     }
 
     @objc private func dragged(_ g: UIPanGestureRecognizer) {

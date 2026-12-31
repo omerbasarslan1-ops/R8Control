@@ -5,6 +5,7 @@ Rules: Swift 5 + Obj-C, xcodegen, iOS 12 target. Never guess PTP codes. Never wr
 Update this file with every change; the build adds the build number and recent commits, and attaches it to the release.
 
 ## Where we are
+- UI regression corrected: original MainViewController screen is the default again. HUD 1 and HUD 2 are opt-in modes; Clean Feed remains separate. Do not hide legacy tools/actions/settings/status/REC views at app launch.
 - Build #114 succeeded on GitHub Actions for commit 249bdb143b456aec4d26738a4a291412ebad9e53. The iOS build and IPA packaging steps both completed; artifact `R8Control-ipa` was uploaded. This verifies compilation/packaging only, not the HUD geometry or camera behavior on an iPhone/R8. This follow-up is a documentation-only build refresh to produce a fresh IPA from the same source.
 - Version 1.02. Set the version in VERSION and Support/Info.plist. Add each release to CHANGELOG.md.
 - Fixed libgphoto2-verified PTP decoding in `USBCamera.swift` (`0xD102`–`0xD110`) and removed the unnecessary iOS 15.2 gate on `ModeSwitching` / `isUSBOrPTPIPConnection()` so iOS 12 PTP/IP connections retain full controls.
@@ -23,7 +24,7 @@ Update this file with every change; the build adds the build number and recent c
 - PAL probe still failed. There is still no verified independent video-system property; do not invent a PAL/NTSC PTP write.
 
 ## Post-Build 65 source changes (awaiting CI and device verification)
-- HUD 1 now uses a full-screen aspect-fitted camera image; its true letterbox bands host the REC/time + SET controls and camera-control buttons instead of shrinking the preview to make room for side rails. In landscape, narrow side bars use compact one-column control labels; in portrait, REC/time + SET sit in the top bar and the camera-control tray sits in the bottom bar. HUD 2 remains a separate side-panel layout.
+- The original camera interface remains the default and returns when leaving HUD modes. HUD 1 is an optional full-screen, aspect-fitted preview with REC/time + SET and camera controls in the actual letterbox bands. HUD 2 remains a separate optional side-panel layout; the HUD toggle/double-tap cycles Original UI → HUD 1 → HUD 2 → Clean Feed.
 - HUD 2 is now a dedicated rail layout: REC + elapsed record timer at the notch-side top, SET at the bottom of that same rail, and all camera controls on the opposite rail. Landscape uses a 2-column × 6-row grid and a centred 16:9 Movie preview filled edge-to-edge by a crop of the R8 3:2 live-view image; portrait reflows to a 6-column × 2-row tray with a centred 16:9 preview. Controls are rectangular; the recording tally is a centred rounded red pill at the feed's top edge. Touch AF and phone-side Vision boxes are mapped through the visible crop. Confirm geometry on an iPhone 13 in both landscape orientations and portrait.
 - Touch AF no longer applies the unexplained extra coordinate offset seen in Build 65. Verify on a known target in portrait and both landscape orientations.
 - Extended EOS descriptor scanning pauses live-view scheduling and limits competing event/frame traffic, retries busy results, spaces descriptor requests, and restarts live view afterwards.
