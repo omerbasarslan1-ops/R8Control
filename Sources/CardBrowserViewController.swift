@@ -7,11 +7,22 @@ final class CardBrowserViewController: UIViewController, UICollectionViewDataSou
     private var filteredItems: [CardMediaItem] = []
     private var thumbnails: [String: UIImage] = [:]
     private var filterIndex = 0 // 0 all, 1 photo, 2 video
+    private var selectionMode = false
+    private var selectedIDs = Set<String>()
+    private var batchItems: [CardMediaItem] = []
+    private var batchURLs: [URL] = []
+    private var batchErrors: [String] = []
+    private var batchIndex = 0
+    private var batchActive = false
+    private var batchStopRequested = false
 
     private let header = UIView()
     private let titleLabel = UILabel()
     private let closeButton = ActionButton("CLOSE") {}
     private let refreshButton = ActionButton("REFRESH") {}
+    private let selectButton = ActionButton("SELECT") {}
+    private let downloadButton = ActionButton("DOWNLOAD") {}
+    private let selectionLabel = UILabel()
     private let segment = UISegmentedControl(items: ["ALL", "PHOTOS", "VIDEOS"])
     private let messageLabel = UILabel()
     private let spinner: UIActivityIndicatorView = {
@@ -45,9 +56,21 @@ final class CardBrowserViewController: UIViewController, UICollectionViewDataSou
         refreshButton.accessibilityLabel = "Refresh card media"
         segment.accessibilityLabel = "Filter media type"
         closeButton.onTap = { [weak self] in
-            self?.dismiss(animated: true) { self?.onDismiss?() }
+            guard let self = self else { return }
+            if self.batchActive {
+                self.batchStopRequested = true
+                self.messageLabel.text = "Will stop after the current file finishes."
+                self.downloadButton.setTitle("STOPPING…", for: .normal)
+                return
+            }
+            self.dismiss(animated: true) { self.onDismiss?() }
         }
-        refreshButton.onTap = { [weak self] in self?.loadMedia() }
+        refreshButton.onTap = { [weak self] in
+            guard let self = self, !self.batchActive else { return }
+            self.loadMedia()
+        }
+        selectButton.onTap = { [weak self] in self?.toggleSelectionMode() }
+        downloadButton.onTap = { [weak self] in self?.downloadSelectionOrStop() }
 
         segment.selectedSegmentIndex = 0
         R8Theme.styleSegment(segment)
@@ -63,6 +86,16 @@ final class CardBrowserViewController: UIViewController, UICollectionViewDataSou
         progressBar.progressTintColor = R8Theme.amber
         progressBar.isHidden = true
 
+        selectionLabel.font = UIFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+        selectionLabel.textColor = R8Theme.textSecondary
+        selectionLabel.textAlignment = .right
+        selectButton.titleLabel?.font = UIFont.systemFont(ofSize: 10, weight: .bold)
+        downloadButton.titleLabel?.font = UIFont.systemFont(ofSize: 10, weight: .bold)
+        downloadButton.backgroundColor = R8Theme.amber
+        downloadButton.setTitleColor(.black, for: .normal)
+        downloadButton.isHidden = true
+        selectionLabel.isHidden = true
+
         let layout = UICollectionViewFlowLayout()
         layout.minimumInteritemSpacing = 10
         layout.minimumLineSpacing = 10
@@ -77,7 +110,8 @@ final class CardBrowserViewController: UIViewController, UICollectionViewDataSou
         header.addSubview(refreshButton)
         header.addSubview(closeButton)
         spinner.hidesWhenStopped = true
-        [header, segment, progressBar, messageLabel, spinner, collection].forEach { view.addSubview($0) }
+        [header, segment, selectButton, downloadButton, selectionLabel,
+         progressBar, messageLabel, spinner, collection].forEach { view.addSubview($0) }
 
         DebugLog.shared.add("CARD browser opened")
         camera.pauseLiveView()
@@ -110,7 +144,11 @@ final class CardBrowserViewController: UIViewController, UICollectionViewDataSou
         refreshButton.frame = CGRect(x: area.width - 160, y: 3, width: 76, height: 34)
 
         segment.frame = CGRect(x: area.minX + 12, y: header.frame.maxY + 8, width: area.width - 24, height: 32)
-        progressBar.frame = CGRect(x: area.minX + 12, y: segment.frame.maxY + 6, width: area.width - 24, height: 4)
+        let selectionY = segment.frame.maxY + 7
+        selectButton.frame = CGRect(x: area.minX + 12, y: selectionY, width: 72, height: 30)
+        downloadButton.frame = CGRect(x: area.minX + 90, y: selectionY, width: 112, height: 30)
+        selectionLabel.frame = CGRect(x: area.minX + 210, y: selectionY, width: max(40, area.width - 222), height: 30)
+        progressBar.frame = CGRect(x: area.minX + 12, y: selectionY + 34, width: area.width - 24, height: 4)
         let listTop = progressBar.frame.maxY + 6
         collection.frame = CGRect(x: area.minX, y: listTop, width: area.width, height: area.maxY - listTop)
         messageLabel.frame = CGRect(x: area.minX + 24, y: listTop + 40, width: area.width - 48, height: 60)
@@ -126,7 +164,9 @@ final class CardBrowserViewController: UIViewController, UICollectionViewDataSou
                 guard let self = self else { return }
             self.spinner.stopAnimating()
             self.allItems = items
+            self.selectedIDs.formIntersection(Set(items.map { $0.id }))
             self.applyFilter()
+            self.updateSelectionControls()
             if items.isEmpty {
                 self.messageLabel.isHidden = false
                 self.messageLabel.text = note ?? "No photos or video clips found."
@@ -164,7 +204,8 @@ final class CardBrowserViewController: UIViewController, UICollectionViewDataSou
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
         let cell = collectionView.dequeueReusableCell(withReuseIdentifier: MediaCell.reuseId, for: indexPath) as! MediaCell
         let item = filteredItems[indexPath.item]
-        cell.configure(with: item, thumbnail: thumbnails[item.id] ?? item.thumbnail)
+        cell.configure(with: item, thumbnail: thumbnails[item.id] ?? item.thumbnail,
+                       selected: selectionMode && selectedIDs.contains(item.id))
         if thumbnails[item.id] == nil && item.thumbnail == nil {
             camera.fetchThumbnail(for: item) { [weak self] img in
                 DispatchQueue.main.async {
@@ -202,8 +243,110 @@ final class CardBrowserViewController: UIViewController, UICollectionViewDataSou
 
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
         guard indexPath.item >= 0, indexPath.item < filteredItems.count, presentedViewController == nil else { return }
-        DebugLog.shared.add("CARD open item #\(indexPath.item): \(filteredItems[indexPath.item].name)")
+        let item = filteredItems[indexPath.item]
+        if selectionMode {
+            if selectedIDs.contains(item.id) { selectedIDs.remove(item.id) }
+            else { selectedIDs.insert(item.id) }
+            collectionView.deselectItem(at: indexPath, animated: false)
+            (collectionView.cellForItem(at: indexPath) as? MediaCell)?.setSelectedVisual(selectedIDs.contains(item.id))
+            updateSelectionControls()
+            return
+        }
+        DebugLog.shared.add("CARD open item #\(indexPath.item): \(item.name)")
         present(MediaViewerController(camera: camera, items: filteredItems, index: indexPath.item, thumbs: thumbnails), animated: true)
+    }
+
+    private func toggleSelectionMode() {
+        guard !batchActive else { return }
+        selectionMode.toggle()
+        selectedIDs.removeAll()
+        collection.reloadData()
+        updateSelectionControls()
+    }
+
+    private func updateSelectionControls() {
+        selectButton.setTitle(selectionMode ? "DONE" : "SELECT", for: .normal)
+        downloadButton.isHidden = !selectionMode
+        selectionLabel.isHidden = !selectionMode
+        selectionLabel.text = "\(selectedIDs.count) selected"
+        downloadButton.setTitle("DOWNLOAD \(selectedIDs.count)", for: .normal)
+        downloadButton.isEnabled = !selectedIDs.isEmpty && !batchActive
+        selectButton.isEnabled = !batchActive
+    }
+
+    private func downloadSelectionOrStop() {
+        if batchActive {
+            batchStopRequested = true
+            downloadButton.setTitle("STOPPING…", for: .normal)
+            messageLabel.isHidden = false
+            messageLabel.text = "Stopping after the current file. ImageCaptureCore does not expose cancellation for an active transfer."
+            return
+        }
+        let selected = allItems.filter { selectedIDs.contains($0.id) }
+        guard !selected.isEmpty else { return }
+        batchItems = selected
+        batchURLs.removeAll()
+        batchErrors.removeAll()
+        batchIndex = 0
+        batchStopRequested = false
+        batchActive = true
+        collection.isUserInteractionEnabled = false
+        progressBar.isHidden = false
+        progressBar.progress = 0
+        downloadButton.isEnabled = true
+        downloadButton.setTitle("STOP AFTER FILE", for: .normal)
+        selectButton.isEnabled = false
+        downloadNextItem()
+    }
+
+    private func downloadNextItem() {
+        guard batchActive else { return }
+        if batchStopRequested || batchIndex >= batchItems.count {
+            finishBatchDownload()
+            return
+        }
+        let item = batchItems[batchIndex]
+        messageLabel.isHidden = false
+        messageLabel.text = "Downloading \(batchIndex + 1) of \(batchItems.count)\n\(item.name)"
+        progressBar.progress = Float(batchIndex) / Float(max(1, batchItems.count))
+        camera.downloadCardMedia(item, progress: { _ in }) { [weak self] url, error in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if let url = url { self.batchURLs.append(url) }
+                else { self.batchErrors.append("\(item.name): \(error ?? "Download failed")") }
+                self.batchIndex += 1
+                self.progressBar.progress = Float(self.batchIndex) / Float(max(1, self.batchItems.count))
+                self.downloadNextItem()
+            }
+        }
+    }
+
+    private func finishBatchDownload() {
+        batchActive = false
+        collection.isUserInteractionEnabled = true
+        selectButton.isEnabled = true
+        downloadButton.isEnabled = !selectedIDs.isEmpty
+        downloadButton.setTitle("DOWNLOAD \(selectedIDs.count)", for: .normal)
+        let total = batchItems.count
+        let completed = batchURLs.count
+        let suffix = batchStopRequested ? "stopped after current file" : "complete"
+        messageLabel.isHidden = false
+        messageLabel.text = "Batch \(suffix): \(completed)/\(total) files downloaded."
+        progressBar.progress = Float(batchIndex) / Float(max(1, total))
+        DebugLog.shared.add("CARD batch download \(completed)/\(total), errors=\(batchErrors.count), stopped=\(batchStopRequested)")
+
+        guard view.window != nil else { return }
+        if !batchURLs.isEmpty {
+            let activity = UIActivityViewController(activityItems: batchURLs, applicationActivities: nil)
+            activity.popoverPresentationController?.sourceView = downloadButton
+            activity.popoverPresentationController?.sourceRect = downloadButton.bounds
+            present(activity, animated: true)
+        } else if !batchErrors.isEmpty {
+            showAlert("Batch Download", batchErrors.prefix(4).joined(separator: "\n"))
+        } else {
+            showAlert("Batch Download", "No files were downloaded.")
+        }
+        updateSelectionControls()
     }
 
     private func showAlert(_ title: String, _ message: String) {
@@ -224,6 +367,7 @@ private final class MediaCell: UICollectionViewCell {
     private let thumb = UIImageView()
     private let badge = UILabel()
     private let nameLabel = UILabel()
+    private var baseName = ""
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -263,14 +407,22 @@ private final class MediaCell: UICollectionViewCell {
         nameLabel.frame = CGRect(x: 0, y: contentView.bounds.height - 22, width: contentView.bounds.width, height: 22)
     }
 
-    func configure(with item: CardMediaItem, thumbnail: UIImage?) {
+    func configure(with item: CardMediaItem, thumbnail: UIImage?, selected: Bool) {
         thumb.image = thumbnail
+        baseName = item.name
         nameLabel.text = item.name
         badge.text = item.isVideo ? "▶ VIDEO" : "PHOTO"
         badge.backgroundColor = item.isVideo
             ? R8Theme.amber.withAlphaComponent(0.95)
             : UIColor(white: 0, alpha: 0.7)
         badge.textColor = item.isVideo ? .black : .white
+        setSelectedVisual(selected)
+    }
+
+    func setSelectedVisual(_ selected: Bool) {
+        layer.borderColor = (selected ? R8Theme.amber : R8Theme.border).cgColor
+        layer.borderWidth = selected ? 2 : 1
+        nameLabel.text = selected ? "✓  \(baseName)" : baseName
     }
 
     func setThumbnail(_ img: UIImage) {
