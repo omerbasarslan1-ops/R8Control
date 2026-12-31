@@ -735,7 +735,8 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
             let candidate = formatParts($0)
             return candidate.size == active.size && candidate.rate == active.rate
         }
-        let qualityIndex = Int(usb.qualityLabel.split(separator: "/").first ?? "1") ?? 1
+        let qualityText = usb.qualityLabel.split(separator: "/").first.map(String.init) ?? "1"
+        let qualityIndex = Int(qualityText) ?? 1
         let current = variants.indices.contains(qualityIndex - 1)
             ? variants[qualityIndex - 1]
             : (variants.first ?? usb.videoFormat)
@@ -1647,6 +1648,13 @@ extension MainViewController {
                 host.dismiss(animated: true) { if let s = self { action(s) } }
             }
         }
+        func monitorRow(_ name: String, _ hint: String, _ value: String,
+                        _ action: @escaping (MainViewController) -> Void) -> SettingsRow {
+            return SettingsRow(title: name, hint: hint, value: value, locked: nil) { [weak self] _, _ in
+                guard let s = self else { return }
+                action(s)
+            }
+        }
         let onOff: (Bool) -> String = { $0 ? "On" : "Off" }
         return [
             SettingsSection(title: "Exposure & Image", rows: [
@@ -1698,15 +1706,59 @@ extension MainViewController {
                 },
                 open("LUT", "Preview look on this device") { $0.presentLUTMenu() },
                 toolRow("FALSE", "False Color", "Exposure shown as colours", onOff(assists.falseColor)),
-                toolRow("MONO", "Monochrome Preview", "Black-and-white monitoring preview", onOff(assists.mono)),
-                toolRow("D-ZOOM", "Digital Preview Zoom", "Magnify the iPhone preview", "\(Int(zoom))x"),
-                toolRow("CROSS", "Crosshair", "Centre framing crosshair", onOff(overlay.cross)),
-                toolRow("GRID", "Grid", "Composition grid", overlay.grid == 0 ? "Off" : (overlay.grid == 1 ? "3x3" : "4x4")),
-                toolRow("GUIDE", "Frame Guides", "Aspect-ratio overlays", guideRatio == 0 ? "Off" : String(format: "%.2f:1", Double(guideRatio))),
-                toolRow("VEC", "Vectorscope", "Colour distribution monitor", onOff(assists.vectorscope)),
-                toolRow("HISTO", "Histogram", "Luminance distribution monitor", onOff(assists.histogram)),
-                toolRow("WAVE", "Waveform", "Luma or RGB-parade monitor", onOff(assists.waveform)),
-                toolRow("DESQZ", "Anamorphic De-squeeze", "Preview anamorphic footage", String(format: "%.2gx", Double(squeeze))),
+                monitorRow("Monochrome Preview", "Black-and-white monitoring preview", onOff(assists.mono)) { s in
+                    s.assists.mono.toggle()
+                },
+                monitorRow("Digital Preview Zoom", "Magnify the iPhone preview", "\(Int(zoom))x") { s in
+                    let steps: [CGFloat] = [1, 2, 4]
+                    let index = steps.firstIndex(of: s.zoom) ?? 0
+                    s.zoom = steps[(index + 1) % steps.count]
+                    s.pan = .zero
+                    UIView.animate(withDuration: 0.26, delay: 0, usingSpringWithDamping: 0.82,
+                                   initialSpringVelocity: 0.5, options: [.allowUserInteraction], animations: {
+                        s.layoutPicture()
+                    }, completion: nil)
+                },
+                monitorRow("Crosshair", "Centre framing crosshair", onOff(overlay.cross)) { s in
+                    s.overlay.cross.toggle()
+                },
+                monitorRow("Grid", "Composition grid", overlay.grid == 0 ? "Off" : (overlay.grid == 1 ? "3x3" : "4x4")) { s in
+                    s.overlay.grid = (s.overlay.grid + 1) % 3
+                },
+                monitorRow("Frame Guides", "Aspect-ratio overlays", guideRatio == 0 ? "Off" : String(format: "%.2f:1", Double(guideRatio))) { s in
+                    let ratios: [CGFloat] = [0, 2.39, 2.0, 16.0 / 9.0, 4.0 / 3.0, 1.0, 9.0 / 16.0]
+                    let index = ratios.firstIndex(where: { abs($0 - s.guideRatio) < 0.001 }) ?? 0
+                    s.guideRatio = ratios[(index + 1) % ratios.count]
+                    s.overlay.ratio = s.guideRatio
+                },
+                monitorRow("Vectorscope", "Colour distribution monitor", onOff(assists.vectorscope)) { s in
+                    s.assists.vectorscope.toggle()
+                    s.setAnimatedVisibility(s.vectorscopeView, visible: s.assists.vectorscope)
+                },
+                monitorRow("Histogram", "Luminance distribution monitor", onOff(assists.histogram)) { s in
+                    s.assists.histogram.toggle()
+                    s.setAnimatedVisibility(s.histogram, visible: s.assists.histogram)
+                },
+                monitorRow("Waveform", "Luma or RGB-parade monitor", onOff(assists.waveform)) { s in
+                    let next: WaveformMode
+                    switch s.assists.waveformMode {
+                    case .off: next = .luma
+                    case .luma: next = .rgbParade
+                    case .rgbParade: next = .off
+                    }
+                    s.assists.waveformMode = next
+                    s.assists.waveform = next != .off
+                    s.setAnimatedVisibility(s.waveform, visible: s.assists.waveform)
+                },
+                monitorRow("Anamorphic De-squeeze", "Preview anamorphic footage", String(format: "%.2gx", Double(squeeze))) { s in
+                    let steps: [CGFloat] = [1, 1.33, 1.5, 1.6, 1.8, 2]
+                    let index = steps.firstIndex(where: { abs($0 - s.squeeze) < 0.001 }) ?? 0
+                    s.squeeze = steps[(index + 1) % steps.count]
+                    UIView.animate(withDuration: 0.25, delay: 0, usingSpringWithDamping: 0.85,
+                                   initialSpringVelocity: 0.4, options: [.allowUserInteraction], animations: {
+                        s.layoutPicture()
+                    }, completion: nil)
+                },
                 SettingsRow(title: "Audio Meter (iPhone Mic)", hint: "Uses the iPhone microphone, not camera audio",
                             value: audioVUEnabled ? "On" : "Off", locked: nil) { [weak self] _, _ in
                     _ = self?.toggleAudioVU()

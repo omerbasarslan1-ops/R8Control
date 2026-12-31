@@ -19,7 +19,7 @@ Update this file with every change; the build adds the build number and recent c
 ## Build 56 changes
 - The main quick FPS selector now uses the observed 0xD20D format list and writes a selected captured entry. The separately auto-mapped 0xD1xx property is no longer treated as the authoritative active format when 0xD20D formats are present.
 - The unified 4K/FHD/FPS/Movie Digital IS/180° shutter sheet is now accessible from the main action strip and Settings.
-- Rare monitoring tools moved to Settings; the home tool strip is shorter.
+- Rare monitoring tools moved to Settings; the home tool strip is shorter, and the Settings rows invoke their actions directly.
 - HUD main control now has a rounded-square shape, honors left/right safe-area insets for the iPhone notch, and displays a 2-point red top tally while recording.
 - This is a source-level change only until a real R8/iPhone test confirms the UI and camera response.
 
