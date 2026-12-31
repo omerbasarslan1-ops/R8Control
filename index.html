@@ -52,8 +52,10 @@
           <span class="sprocket-bar"></span>
           <span class="edge-code">USB PTP · ~30 FPS</span>
         </div>
-        <div class="film-frame">
-          <img src="img/hero.jpg" alt="Canon EOS R8 connected via USB cable to an iPhone running R8 Control in landscape">
+        <div class="film-frame" style="padding:52px 32px;background:radial-gradient(circle at 50% 35%, rgba(255,159,42,0.12), #0a0c10 70%);text-align:center;">
+          <div style="font-family:'JetBrains Mono',monospace;font-size:11px;letter-spacing:0.18em;color:#ff9f2a;margin-bottom:14px;">LIVE USB PTP · NO CCAPI REQUIRED</div>
+          <div style="font-family:'Instrument Serif',Georgia,serif;font-size:clamp(30px,4.5vw,52px);line-height:1.1;color:#f3f4f6;">REC · PHOTO · RES · FPS · SS · IRIS · ISO · LUT · ZOOM</div>
+          <div style="font-family:'JetBrains Mono',monospace;font-size:12px;color:#9aa0aa;margin-top:16px;">iPhone &amp; iPad (iOS 12+) · Touch AF 0x915B · Video Format 0xD20D · SD Card Browser</div>
         </div>
         <div class="sprockets">
           <span class="edge-code">CANON EOS R8</span>
@@ -117,12 +119,7 @@
           screen, Card Browser, Presets, and Live Debug Log.
         </p>
       </div>
-      <figure class="media-frame" style="margin:0">
-        <img src="img/dial.jpg" alt="R8 Control landscape interface with obsidian side rails and amber haptic ruler dial">
-        <figcaption class="media-caption">
-          <b>Main HUD &amp; Haptic Dial:</b> Quick access keys for REC, PHOTO, RES, FPS, Shutter, Iris, ISO, LUT, and Zoom, paired with a searchable Settings sheet and pinned Quick Access (★) controls.
-        </figcaption>
-      </figure>
+
       <div class="two-col" style="margin-top:16px">
         <article class="highlight-card">
           <span class="pill-tag tag-amber">5-Category Settings</span>
@@ -148,12 +145,7 @@
           against <code>libgphoto2</code>, <code>open-eos-control</code>, and live R8 debug logs.
         </p>
       </div>
-      <figure class="media-frame" style="margin:0 0 22px">
-        <img src="img/architecture.jpg" alt="R8 Control connection architecture showing Canon EOS R8 tethered to iPhone and iPad">
-        <figcaption class="media-caption">
-          <b>Transport architecture:</b> Primary USB PTP over ImageCaptureCore (<code>USBTransport.m</code>), Bluetooth remote support, and ongoing PTP/IP Wi-Fi (port <code>15740</code>) development.
-        </figcaption>
-      </figure>
+
       <div class="table-wrap">
         <table>
           <thead>
