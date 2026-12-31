@@ -128,6 +128,7 @@ final class USBCamera: Camera {
     var shootingModes: [UInt32] { return modeValues }
 
     func setShootingMode(_ raw: UInt32) {
+        guard !cardTransferBlocksControl("Shooting mode") else { return }
         guard modeValues.contains(raw) else { return }
         setProp(0xD105, raw) { [weak self] ok, code in
             if !ok { self?.delegate?.cameraStatus("Mode change refused: \(PTPCode.describe(code))") }
@@ -135,6 +136,7 @@ final class USBCamera: Camera {
     }
 
     func setMovieMode(_ on: Bool) {
+        guard !cardTransferBlocksControl("Movie/Stills switch") else { return }
         let op: UInt16 = on ? 0x9133 : 0x9134
         send(op, [], highPriority: true, retries: 5) { [weak self] _, code in
             DebugLog.shared.add("Movie switch \(on ? "on" : "off") -> \(PTPCode.describe(code))")
@@ -764,7 +766,14 @@ final class USBCamera: Camera {
     }
 
     // MARK: Controls
+    private func cardTransferBlocksControl(_ action: String) -> Bool {
+        guard cardTransferActive else { return false }
+        delegate?.cameraStatus("\(action) is paused during USB card export")
+        return true
+    }
+
     func set(_ setting: Setting, to option: String) {
+        guard !cardTransferBlocksControl("Camera setting changes") else { return }
         var values = available[setting] ?? []
         if setting == .kelvin, values.isEmpty { values = stride(from: 2500, through: 10000, by: 100).map { UInt32($0) } }
         guard let prop = props[setting] else {
@@ -803,6 +812,7 @@ final class USBCamera: Camera {
     }
 
     func setRecording(_ on: Bool) {
+        guard !cardTransferBlocksControl("Recording control") else { return }
         criticalInFlight = true
         let startBlock: () -> Void = { [weak self] in
             guard let self = self else { return }
@@ -839,6 +849,7 @@ final class USBCamera: Camera {
     }
 
     func takePhoto() {
+        guard !cardTransferBlocksControl("Photo capture") else { return }
         criticalInFlight = true
         send(Op.releaseOn, [1, 0], highPriority: true, retries: 3)
         send(Op.releaseOn, [2, 0], highPriority: true, retries: 3)
@@ -853,11 +864,13 @@ final class USBCamera: Camera {
     }
 
     func autofocus() {
+        guard !cardTransferBlocksControl("Autofocus") else { return }
         send(Op.doAF, highPriority: true, retries: 2)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in self?.send(Op.cancelAF, highPriority: true) }
     }
 
     func autofocus(at point: CGPoint) {
+        guard !cardTransferBlocksControl("Touch autofocus") else { return }
         // MainViewController has already converted the screen tap into normalized
         // coordinates inside the displayed camera image. Do not apply another
         // unverified offset here: Build 65 showed the tap being shifted by +6–9%.
@@ -887,6 +900,7 @@ final class USBCamera: Camera {
     }
 
     func focus(step: Int) {
+        guard !cardTransferBlocksControl("Manual focus") else { return }
         let size = UInt32(min(max(abs(step), 1), 3))
         let param: UInt32 = step < 0 ? size : (0x8000 | size)
         send(Op.driveLens, [param], highPriority: true, retries: 4) { [weak self] _, code in
@@ -899,6 +913,7 @@ final class USBCamera: Camera {
 
     // MARK: Card Browser
     func setCameraZoom(level: Int) {
+        guard !cardTransferBlocksControl("Camera zoom") else { return }
         send(0x9158, [UInt32(level)], highPriority: true, retries: 2) { [weak self] _, code in
             DebugLog.shared.add("USB Zoom \(level)x -> \(PTPCode.describe(code))")
             if code != PTPCode.ok { self?.delegate?.cameraStatus("Camera refused \(level)x zoom") }
@@ -1188,6 +1203,7 @@ extension USBCamera {
     var currentSystem: VideoSystem? { return system(of: [formatNow]) }
 
     private func writeFormat(_ entry: Data, done: @escaping (UInt16) -> Void = { _ in }) {
+        guard !cardTransferBlocksControl("Video format") else { return }
         var out = Data()
         out.appendLE(UInt32(48))
         out.appendLE(UInt32(0xD20D))
@@ -1242,6 +1258,7 @@ extension USBCamera {
     }
 
     func switchVideoSystem(to target: VideoSystem) {
+        guard !cardTransferBlocksControl("Video system") else { return }
         guard currentSystem != target else { return }
         guard let entry = entryForSystem(target) else {
             delegate?.cameraStatus("Set \(target.rawValue) once on the camera so the app can learn its formats")
@@ -1269,6 +1286,7 @@ extension USBCamera {
         }
     }
     func toggleShutterType() {
+        guard !cardTransferBlocksControl("Shutter type") else { return }
         guard isStills, let now = rawValues[shutterTypeProp] else {
             delegate?.cameraStatus("Shutter type is a stills mode setting")
             return
