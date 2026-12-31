@@ -2,7 +2,8 @@ import AVFoundation
 import Foundation
 
 /// Plays the bundled noise-canceled start and stop recording sound effects
-/// while keeping the app's existing audio session intact.
+/// through the iPhone speakers, including when the Silent switch is on,
+/// without breaking the app's Audio VU microphone session.
 final class RecordingCue {
     static let shared = RecordingCue()
 
@@ -21,12 +22,25 @@ final class RecordingCue {
         }
         do {
             let player = try AVAudioPlayer(contentsOf: url)
-            player.volume = 0.9
+            player.volume = 1.0
             player.prepareToPlay()
             return player
         } catch {
             DebugLog.shared.add("Recording cue load failed (\(name).mp3): \(error.localizedDescription)")
             return nil
+        }
+    }
+
+    private func configureAudioSession() throws {
+        let session = AVAudioSession.sharedInstance()
+        if session.category == .playAndRecord {
+            // Audio VU meter is active: keep recording + mic session, force speaker output.
+            try session.setActive(true)
+            try session.overrideOutputAudioPort(.speaker)
+        } else {
+            // Use .playback so start/stop cues are audible out of the speakers even if Silent switch is ON.
+            try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+            try session.setActive(true)
         }
     }
 
@@ -46,12 +60,16 @@ final class RecordingCue {
         guard let player = started ? startPlayer : stopPlayer else { return }
 
         do {
-            // Activate the current session without changing the app's microphone/Audio VU category.
-            try AVAudioSession.sharedInstance().setActive(true)
+            try configureAudioSession()
             let otherPlayer = started ? stopPlayer : startPlayer
             otherPlayer?.stop()
+            player.volume = 1.0
             player.currentTime = 0
-            player.play()
+            player.prepareToPlay()
+            let ok = player.play()
+            if !ok {
+                DebugLog.shared.add("Recording cue play() returned false for \(name).mp3")
+            }
         } catch {
             DebugLog.shared.add("Recording cue unavailable: \(error.localizedDescription)")
         }
