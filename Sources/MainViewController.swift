@@ -40,8 +40,8 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     private let timeLabel = UILabel()
     private let hudToggleButton = ActionButton("HUD") {}
     private let doneEditButton = ActionButton("DONE") {}
-    // Preserve the original interface as the default; HUD 1 and HUD 2 are optional modes.
-    private enum HUDMode: Int { case normal, hud1, sidePanels, cleanFeed }
+    // The original interface is the default; live-feed controls and Clean Feed are optional.
+    private enum HUDMode: Int { case normal, sidePanels, cleanFeed }
     private var hudMode: HUDMode = .normal
     private let hud = HUDControls(frame: .zero)
     private let toast = UILabel()
@@ -1014,12 +1014,9 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         hud.frame = view.bounds
 
         let video: CGRect
-        if hudMode == .hud1 {
-            // HUD 1: full-screen stage with controls in the letterbox bands around
-            // the aspect-fitted camera image. The original interface remains default.
-            video = view.bounds
-        } else if hudMode == .sidePanels {
-            // HUD 2 remains the compact side-panel alternative.
+        if hudMode == .sidePanels {
+            // Live Feed: image touches both rail boundaries. The notch-side rail holds
+            // REC/SET; all adjustable camera controls occupy the opposite black rail.
             let aspect = lastStills
                 ? max(1.0, imageSize.width * squeeze / max(1, imageSize.height))
                 : (16.0 / 9.0)
@@ -1084,18 +1081,9 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         vectorscopeView.frame = CGRect(x: video.maxX - vecSize - 8, y: max(video.minY + 8, video.maxY - vecSize - 8), width: vecSize, height: vecSize)
         audioVU.frame = CGRect(x: video.minX + 8, y: max(video.minY + 8, video.maxY - vuH - 8), width: vuW, height: vuH)
         layoutPicture()
-        let hudImageFrame: CGRect
-        if hudMode == .hud1, picture.bounds.width > 0, picture.bounds.height > 0 {
-            // Use the fitted image rectangle rather than the full stage or a zoomed/panned frame.
-            let size = picture.bounds.size
-            let fitted = CGRect(x: (stage.bounds.width - size.width) / 2,
-                                y: (stage.bounds.height - size.height) / 2,
-                                width: size.width, height: size.height)
-            hudImageFrame = stage.convert(fitted, to: view)
-        } else {
-            hudImageFrame = video
-        }
-        hud.arrange(notchLeft: isPad || notchLeft, videoFrame: hudImageFrame, safeInsets: view.safeAreaInsets)
+        // In Live Feed mode the preview frame is flush against the notch-side REC/SET
+        // rail and the opposite 2x6 controls rail; no controls are placed over the image.
+        hud.arrange(notchLeft: isPad || notchLeft, videoFrame: video, safeInsets: view.safeAreaInsets)
         hud.layoutIfNeeded()
         layoutCleanFeedBars(area: area)
         hapticDial.frame = view.bounds
@@ -1193,11 +1181,11 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
 
     @objc private func toggleHUD() {
         if editingLayout { setEditingLayout(false) }
-        let nextRaw = (hudMode.rawValue + 1) % 4
+        let nextRaw = (hudMode.rawValue + 1) % 3
         hudMode = HUDMode(rawValue: nextRaw) ?? .normal
         hidden = (hudMode != .normal)
         let showNormal = hudMode == .normal
-        let showHUD = hudMode == .hud1 || hudMode == .sidePanels
+        let showHUD = hudMode == .sidePanels
         let showRails = hudMode == .sidePanels
         let showClean = hudMode == .cleanFeed
         let legacyViews: [UIView] = [tools, actions, settingsBar, status, timeLabel, hudToggleButton]
@@ -1224,7 +1212,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
             self.cleanBottomBar.isHidden = !showClean
             self.rebuildPicker()
         }
-        if showRails { status.text = "HUD 2 — Side Panels" }
+        if showRails { status.text = "Live Feed — REC/SET left, camera controls right" }
     }
 
     @objc private func dragged(_ g: UIPanGestureRecognizer) {

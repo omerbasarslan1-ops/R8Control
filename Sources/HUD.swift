@@ -1,7 +1,8 @@
 import UIKit
 
-/// Camera controls arranged in the unused letterbox bands around the full-screen feed.
-/// Landscape uses slim side bars; portrait uses the top and bottom bars.
+/// Camera controls live in the black bands around the live feed.
+/// Landscape: REC/SET on the notch rail, 2x6 controls on the opposite rail.
+/// Portrait: top REC/SET and a compact bottom control tray.
 final class HUDControls: UIView {
     enum Key: CaseIterable {
         case resolution, rate, quality, system, shutter, iris, iso, wb, kelvin, shutterType, drive, zoom, lut
@@ -65,7 +66,8 @@ final class HUDControls: UIView {
     private let recHaptic = UINotificationFeedbackGenerator()
     private let recordingBar = UIView()
 
-    var mainSideWidth: CGFloat { return isPad ? 108 : 84 }
+    // Keep the notch rail narrow so the live image starts close to the notch's inner edge.
+    var mainSideWidth: CGFloat { return isPad ? 108 : 68 }
     var controlSideWidth: CGFloat { return isPad ? 184 : 122 }
 
     override init(frame: CGRect) {
@@ -247,7 +249,7 @@ final class HUDControls: UIView {
             let controlBar = (isPad || notchLeft) ? rightBar : leftBar
 
             let mainWidth = max(0, mainBar.width - 4)
-            let mainButtonWidth = min(76, max(0, mainWidth - 4))
+            let mainButtonWidth = min(isPad ? 88 : 60, max(0, mainWidth - 4))
             let mainX = mainBar.midX - mainButtonWidth / 2
             let mainButtonHeight: CGFloat = 42
             place(mainButton, CGRect(x: mainX, y: safe.minY + 8,
@@ -280,7 +282,8 @@ final class HUDControls: UIView {
                 let gapX: CGFloat = 4
                 let gapY: CGFloat = 5
                 let cellWidth = (grid.width - inset * 2 - gapX) / 2
-                let cellHeight = min(44, (grid.height - inset * 2 - gapY * 5) / 6)
+                let cellHeight = min(isPad ? 60 : 58,
+                                     max(34, (grid.height - inset * 2 - gapY * 5) / 6))
                 for (index, key) in visibleKeys.enumerated() {
                     guard let button = keys[key] else { continue }
                     let row = index / 2

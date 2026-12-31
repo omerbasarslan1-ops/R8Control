@@ -1,9 +1,15 @@
 # Changelog
 
+## 1.02 (single Live Feed HUD with notch-side REC/SET and opposite 2x6 controls)
+- Removed the redundant HUD 1 mode. The original UI remains the default; the HUD toggle/double-tap cycles Original UI → Live Feed → Clean Feed.
+- Live Feed keeps the wide Movie preview between two black side rails. On iPhone, narrowed the notch-side rail to 68 pt so the image starts closer to the notch's safe-area endpoint. REC stays at the top and SET at the bottom of that rail.
+- Moved all changeable camera controls to the opposite black rail in a 2-column × 6-row grid. Rows now use the available rail height instead of leaving a large unused lower gap. Orientation automatically keeps the REC/SET rail on the notch side and the controls on the opposite side.
+- Portrait keeps the adaptive top REC/SET and bottom settings tray. Camera transport and PTP command logic are unchanged.
+
 ## 1.02 (restore original interface; make HUD layouts optional)
 - Restored the original MainViewController UI as the launch/default screen; removed the startup logic that hid the existing tools, actions, settings, status, time and REC controls.
 - Kept HUD 1's full-screen aspect-fitted image and letterbox-band controls as an optional mode, and retained HUD 2's side-panel layout.
-- The HUD button/double-tap now cycles Original UI → HUD 1 → HUD 2 → Clean Feed → Original UI. Restored the original preview corner treatment and REC pill in the default interface.
+- The HUD button/double-tap now cycles Original UI → Live Feed → Clean Feed → Original UI. Restored the original preview corner treatment and REC pill in the default interface.
 - Camera transport, PTP property handling and camera-control actions are unchanged.
 
 ## 1.02 (Build 115 refresh; no app-source changes)
