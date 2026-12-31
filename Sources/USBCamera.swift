@@ -333,6 +333,7 @@ final class USBCamera: Camera {
         lastRecordingState = false
         testing = false
         extendedEOSDiscoveryRequested = false
+        cardTransferActive = false
     }
 
     func pauseLiveView() { liveViewPaused = true }
