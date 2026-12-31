@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>R8 Control — Tactile Monitor &amp; Remote for Canon EOS R8</title>
+  <meta name="description" content="R8 Control 1.0 Beta 1 (build 50): iOS and iPadOS USB PTP field monitor and tactile remote control for the Canon EOS R8.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="wrap top">
+      <a class="identity" href="#top"><span class="mark"></span>R8 Control</a>
+      <nav class="nav-links" aria-label="sections">
+        <a href="#why">Why R8 Control</a>
+        <a href="#hud">HUD &amp; Dial</a>
+        <a href="#protocols">USB &amp; Protocols</a>
+        <a href="#tools">Assists &amp; Tools</a>
+        <a href="#install">Install</a>
+      </nav>
+      <a class="gh-pill" href="https://github.com/omerbasarslan1-ops/R8Control">GitHub →</a>
+    </div>
+  </header>
+
+  <section class="hero" id="top">
+    <div class="wrap">
+      <div class="hero-top">
+        <div>
+          <p class="eyebrow">Canon EOS R8 · iOS &amp; iPadOS 12+ · 1.0 Beta 1 (Build 50)</p>
+          <h1>A real control surface,<br><em>for your Canon EOS R8.</em></h1>
+        </div>
+        <div class="hero-copy">
+          <p class="summary">
+            An open iOS/iPadOS monitor and remote app built to feel like a physical cinema rig —
+            <b>~30 fps USB live view</b>, tactile haptic ruler dials, Touch AF across the full
+            <b>6000×3999</b> sensor, <b>0xD20D</b> video format switching, C-Log3 preview LUTs,
+            and an SD card browser that works without CCAPI.
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="https://github.com/omerbasarslan1-ops/R8Control/releases/tag/build-50">Download Beta 1 →</a>
+            <a class="btn btn-ghost" href="https://github.com/omerbasarslan1-ops/R8Control/tree/v5">Source on v5</a>
+          </div>
+        </div>
+      </div>
+
+      <figure class="film-strip" style="margin:0">
+        <div class="sprockets">
+          <span class="edge-code">6000 × 3999 SENSOR</span>
+          <span class="sprocket-bar"></span>
+          <span class="edge-code">USB PTP · ~30 FPS</span>
+        </div>
+        <div class="film-frame">
+          <img src="img/hero.jpg" alt="Canon EOS R8 connected via USB cable to an iPhone running R8 Control in landscape">
+        </div>
+        <div class="sprockets">
+          <span class="edge-code">CANON EOS R8</span>
+          <span class="sprocket-bar"></span>
+          <span class="edge-code">BUILD 50 · BETA 1</span>
+        </div>
+        <div class="film-meta">
+          <span><b>R8 Control 1.0 Beta 1</b> · Direct USB PTP via ImageCaptureCore · Zero CCAPI activation required</span>
+          <span>Swift 5 · Objective-C · iOS 12+</span>
+        </div>
+      </figure>
+
+      <div class="stats-grid">
+        <div class="stat-card"><div class="stat-val">~30<span> fps</span></div><div class="stat-lbl">USB live view measured directly on iPhone</div></div>
+        <div class="stat-card"><div class="stat-val">iOS <span>12+</span></div><div class="stat-lbl">Runs even on older hardware like iPad mini 2</div></div>
+        <div class="stat-card"><div class="stat-val">1x · 5x · 10x</div><div class="stat-lbl">Camera zoom &amp; Touch AF (0x915B mode 3)</div></div>
+        <div class="stat-card"><div class="stat-val">0x<span>D20D</span></div><div class="stat-lbl">Live resolution &amp; frame rate control in build 50</div></div>
+      </div>
+    </div>
+  </section>
+
+  <main class="wrap">
+    <section id="why">
+      <div class="section-head">
+        <div>
+          <p class="section-kicker">What makes it different</p>
+          <h2>Built like a monitor, not a generic phone remote</h2>
+        </div>
+        <p class="section-sub">
+          Most EOS companion apps rely on Wi-Fi setup or basic buttons. R8 Control speaks verified Canon
+          USB PTP directly so your iPhone or older iPad behaves like a dedicated field monitor.
+        </p>
+      </div>
+      <div class="three-col">
+        <article class="highlight-card">
+          <span class="pill-tag tag-amber">Tactile Control</span>
+          <h3>Haptic ruler dials &amp; spring HUD</h3>
+          <p>Inspired by physical cinema surfaces: obsidian &amp; warm-amber glass rails flush to iPhone edges, draggable button layout with a reliable Done exit, and per-tick haptic detents.</p>
+        </article>
+        <article class="highlight-card">
+          <span class="pill-tag tag-sage">Direct USB PTP</span>
+          <h3>Zero CCAPI activation</h3>
+          <p>Plug in a cable and shoot. Coalesced <code>0x9110</code> command queuing prevents <code>0x2019 DeviceBusy</code> bursts while reading real telemetry like battery (<code>0xD111</code>) and lens ID (<code>0xD1D8</code>).</p>
+        </article>
+        <article class="highlight-card">
+          <span class="pill-tag tag-cyan">Real Monitoring</span>
+          <h3>C-Log3 LUT &amp; hardware-grade assists</h3>
+          <p>Built-in neutral C-Log3 → Rec.709 preview LUT, centered-gradient Focus Peaking, False Color, Histogram, Waveform, Vectorscope, and clearly labeled iPhone Mic VU meter.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="hud">
+      <div class="section-head">
+        <div>
+          <p class="section-kicker">Interface &amp; Ergonomics</p>
+          <h2>Designed for landscape shooting on iPhone 13 &amp; iPad</h2>
+        </div>
+        <p class="section-sub">
+          One unified <code>R8Theme</code> design system across the HUD, Haptic Dial, 5-category Settings
+          screen, Card Browser, Presets, and Live Debug Log.
+        </p>
+      </div>
+      <figure class="media-frame" style="margin:0">
+        <img src="img/dial.jpg" alt="R8 Control landscape interface with obsidian side rails and amber haptic ruler dial">
+        <figcaption class="media-caption">
+          <b>Main HUD &amp; Haptic Dial:</b> Quick access keys for REC, PHOTO, RES, FPS, Shutter, Iris, ISO, LUT, and Zoom, paired with a searchable Settings sheet and pinned Quick Access (★) controls.
+        </figcaption>
+      </figure>
+      <div class="two-col" style="margin-top:16px">
+        <article class="highlight-card">
+          <span class="pill-tag tag-amber">5-Category Settings</span>
+          <h3>Every control, one tap away</h3>
+          <p>Organized into <b>Exposure &amp; Image</b>, <b>Focus &amp; Zoom</b>, <b>Video &amp; Monitor</b>, <b>Connection</b>, and <b>Card &amp; Info</b> — with live amber value pills, search, toggleable plain-language hints, and honest lock explanations.</p>
+        </article>
+        <article class="highlight-card">
+          <span class="pill-tag tag-sage">Diagnostics &amp; Self Test</span>
+          <h3>Built for real-world troubleshooting</h3>
+          <p>In-app <b>Self Test</b>, duplicate-collapsing <b>Live Debug Log</b> with <code>ALL / ERR</code> filtering, smart copy, and AirDrop/Share export so every camera response can be verified immediately.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="protocols">
+      <div class="section-head">
+        <div>
+          <p class="section-kicker">Under the hood</p>
+          <h2>Verified Canon EOS R8 USB PTP commands</h2>
+        </div>
+        <p class="section-sub">
+          No guessed hex codes. Every command implemented in <code>USBCamera.swift</code> is verified
+          against <code>libgphoto2</code>, <code>open-eos-control</code>, and live R8 debug logs.
+        </p>
+      </div>
+      <figure class="media-frame" style="margin:0 0 22px">
+        <img src="img/architecture.jpg" alt="R8 Control connection architecture showing Canon EOS R8 tethered to iPhone and iPad">
+        <figcaption class="media-caption">
+          <b>Transport architecture:</b> Primary USB PTP over ImageCaptureCore (<code>USBTransport.m</code>), Bluetooth remote support, and ongoing PTP/IP Wi-Fi (port <code>15740</code>) development.
+        </figcaption>
+      </figure>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Code</th><th>Property / Op</th><th>Mode</th><th>Role in R8 Control</th></tr>
+          </thead>
+          <tbody>
+            <tr><td class="mono">0xD106</td><td>DriveMode</td><td>R/W</td><td>Single, continuous, and timer drive selection</td></tr>
+            <tr><td class="mono">0xD107</td><td>MeteringMode</td><td>R/W</td><td>Exposure metering pattern control</td></tr>
+            <tr><td class="mono">0xD108</td><td>FocusMode</td><td>R/W</td><td>AF operation (One-Shot / Servo)</td></tr>
+            <tr><td class="mono">0xD110</td><td>PictureStyle</td><td>R/W</td><td>In-camera color look selection</td></tr>
+            <tr><td class="mono">0xD111</td><td>BatteryLevel</td><td>Read</td><td>Live camera battery (e.g. <code>raw=2 → 66%</code>, <code>raw=1 → 33%</code>, <code>raw=0 → LOW</code>)</td></tr>
+            <tr><td class="mono">0xD11B</td><td>AvailableShots</td><td>Read-only</td><td>Remaining card capacity (never written — avoids <code>0x2019</code>)</td></tr>
+            <tr><td class="mono">0xD1B8</td><td>EVFRecordStatus</td><td>Read</td><td>Drives the live recording indicator &amp; tally state</td></tr>
+            <tr><td class="mono">0xD1D8</td><td>Lens ID</td><td>Read</td><td>Little-endian ASCII lens decoding (e.g. <code>0x34324652 → RF24</code>)</td></tr>
+            <tr><td class="mono">0xD20D</td><td>Video Format</td><td>R/W</td><td>Resolution &amp; frame rate switching (returned OK on camera in build 49)</td></tr>
+            <tr><td class="mono">0x9155</td><td>DriveLens</td><td>Command</td><td>Manual focus pull steps (Near / Far) with retries</td></tr>
+            <tr><td class="mono">0x915B</td><td>Touch AF (mode 3)</td><td>Command</td><td>Mapped across the full <code>6000×3999</code> sensor frame</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="tools">
+      <div class="section-head">
+        <div>
+          <p class="section-kicker">Monitoring &amp; Known Limits</p>
+          <h2>Honest about what works today — and what's next</h2>
+        </div>
+        <p class="section-sub">
+          Everything in 1.0 Beta 1 is verified on real hardware. Limits are documented plainly instead of hidden behind dead buttons.
+        </p>
+      </div>
+      <div class="two-col">
+        <article class="highlight-card">
+          <span class="pill-tag tag-sage">Working in Beta 1 (Build 50)</span>
+          <h3>Ready for testing</h3>
+          <ul class="steps">
+            <li><b>~30 fps USB live view</b> on iPhone with Touch AF across the entire frame.</li>
+            <li><b>Main screen keys:</b> REC, PHOTO, RES, FPS, shutter, iris, ISO, LUT, and zoom.</li>
+            <li><b>Card Browser:</b> Tested with 441+ items, debounced media updates, and crash-safe thumbnails.</li>
+            <li><b>Monitoring assists:</b> C-Log3 → Rec.709 LUT, Focus Peaking, False Color, Histogram, Waveform, Vectorscope, and labeled iPhone Mic VU.</li>
+            <li><b>Dual battery readout:</b> Camera % and iPhone % with low-battery warnings.</li>
+          </ul>
+        </article>
+        <article class="highlight-card">
+          <span class="pill-tag tag-red">Known Limits (Beta 1)</span>
+          <h3>Roadmap to 1.01+</h3>
+          <ul class="steps">
+            <li><b>Wi-Fi connection</b> does not connect end-to-end yet (PTP/IP transport in active development).</li>
+            <li><b>Bluetooth remote</b> does not adjust ISO or shutter speed.</li>
+            <li><b>IS control</b> is not exposed over current verified USB PTP props.</li>
+            <li><b>4K / FHD labels</b> are inferred from camera data — verify on the camera screen.</li>
+            <li><b>Next up (1.01):</b> shutter-style record button, mode dial, tactile value dials, and iPad mini 2 speed tuning.</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <section id="install">
+      <div class="install-box">
+        <p class="section-kicker">Install 1.0 Beta 1</p>
+        <h2 style="margin-bottom:8px">Get R8 Control running in two minutes</h2>
+        <p class="section-sub">Unsigned <code>.ipa</code> built automatically via GitHub Actions (XcodeGen, Swift 5, iOS 12 deployment target).</p>
+        <ol class="steps">
+          <li>Download <b>R8Control.ipa</b> from the <a style="color:var(--amber);text-decoration:underline" href="https://github.com/omerbasarslan1-ops/R8Control/releases/tag/build-50">build-50 Release page</a>.</li>
+          <li>Install it onto your iPhone or iPad using <b>Sideloadly</b>.</li>
+          <li>Connect your <b>Canon EOS R8</b> over USB and switch the camera to <b>movie mode</b> for resolution and frame rate options.</li>
+        </ol>
+        <div class="hero-actions" style="margin-top:22px">
+          <a class="btn btn-primary" href="https://github.com/omerbasarslan1-ops/R8Control/releases/tag/build-50">Download build-50 (.ipa) →</a>
+          <a class="btn btn-ghost" href="https://github.com/omerbasarslan1-ops/R8Control/blob/v5/HANDOFF.md">Read HANDOFF.md</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap foot-row">
+      <span>R8 Control 1.0 Beta 1 (build 50) · Built for the Canon EOS R8</span>
+      <span><a href="https://github.com/omerbasarslan1-ops/R8Control">GitHub</a> · <a href="https://github.com/omerbasarslan1-ops/R8Control/releases">Releases</a> · <a href="https://github.com/omerbasarslan1-ops/R8Control/tree/v5">v5 Branch</a></span>
+    </div>
+  </footer>
+</body>
+</html>
