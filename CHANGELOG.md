@@ -4,7 +4,7 @@
 - Corrected the full-screen HUD's left/right corner placement using the root view's explicit safe-area insets and clamped the four groups to the visible preview.
 - Removed the unverified extra Touch AF coordinate transform exposed by Build 65; tap points now go to the camera using the normalized displayed-image coordinate.
 - Paused live-view scheduling during documented Canon EOS descriptor scans, added quiet spacing/retries, and resumed live view afterwards to reduce the Build 65 0x2019 Camera Busy storm.
-- Added measured live-view FPS, unique-frame FPS and camera/cable transfer time to camera telemetry and Settings.
+- Added measured camera live-view FPS, unique-frame FPS and USB transfer time plus iPhone decode/image-processing time to the HUD/Settings diagnostics.
 - Replaced the old open-ended Timelapse cycle with configurable app-side interval capture: start delay, interval, shot count and stop.
 - Added Card Browser multi-select, sequential batch downloads, file-count progress and stop-after-current-file behavior.
 - Grouped camera-reported AF Method, Continuous AF and Movie Servo AF under Focus & Zoom only when the camera returns choices; labelled phone-side Vision person tracking separately from Canon Eye Detection.
