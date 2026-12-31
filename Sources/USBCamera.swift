@@ -1045,12 +1045,17 @@ enum CanonValues {
             ]
             return p[v] ?? String(format: "PS-%X", v)
         case .colorSpace:
-            switch v { case 0: return "sRGB"; case 1: return "Adobe RGB"; default: return "Color \(v)" }
+            // Canon EOS ColorSpace uses 0x01 for sRGB and 0x02 for Adobe RGB.
+            switch v { case 1: return "sRGB"; case 2: return "Adobe RGB"; default: return "Color \(v)" }
         case .wbAdjustA, .wbAdjustB:
             return String(format: "%+d", Int(v) - 9)
         case .autoPowerOff:
-            let options = ["15 sec", "30 sec", "1 min", "3 min", "5 min", "10 min", "30 min", "Off", "Auto"]
-            return options.indices.contains(Int(v)) ? options[Int(v)] : "Power \(v)"
+            // Build 65 reports the property values in seconds, not option indices.
+            let durations: [UInt32: String] = [
+                15: "15 sec", 30: "30 sec", 60: "1 min", 180: "3 min",
+                300: "5 min", 600: "10 min", 1800: "30 min", 0: "Off"
+            ]
+            return durations[v] ?? "Power \(v)"
         case .imageFormat:
             let formats = [
                 "Large Fine JPEG", "Large Normal JPEG", "Medium Fine JPEG", "Medium Normal JPEG",
