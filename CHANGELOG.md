@@ -1,3 +1,9 @@
+## 1.02 (full-frame Live Feed and FX3-inspired recording cues)
+- Movie Live Feed now aspect-fits the entire camera frame inside its preview stage; it no longer crops the left/right edges to fill a 16:9 rectangle. Any unused area remains black.
+- Tightened the iPhone Movie-mode rails from 56/122 pt to 52/116 pt, nudging REC/time/SET and the opposite 2x6 settings group toward the outside edges. The layout continues to use the actual safe-area dimensions; Stills/Photo geometry is unchanged.
+- Reworked the synthesized recording acknowledgement into a clearer rising start tone and descending stop tone. The existing Settings mute toggle remains; no Sony audio sample is embedded.
+- Requires CI and real iPhone 13/EOS R8 verification.
+
 # Changelog
 
 ## 1.02 (HUD 2 Movie full-height feed and Clean Feed red REC pill)

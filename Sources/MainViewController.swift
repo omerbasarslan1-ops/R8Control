@@ -1024,8 +1024,8 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
                 let mainOnLeft = isPad || notchLeft
                 // Movie mode: narrow the notch-side rail and use the full safe-area
                 // height between the rails. Photo/stills keeps its original fit.
-                let mainWidth: CGFloat = lastStills ? hud.mainSideWidth : (isPad ? 108 : 56)
-                let controlsWidth: CGFloat = hud.controlSideWidth
+                let mainWidth: CGFloat = lastStills ? hud.mainSideWidth : (isPad ? 108 : 52)
+                let controlsWidth: CGFloat = (lastStills || isPad) ? hud.controlSideWidth : 116
                 let leftReserve = mainOnLeft ? mainWidth : controlsWidth
                 let rightReserve = mainOnLeft ? controlsWidth : mainWidth
                 let region = CGRect(x: area.minX + leftReserve, y: area.minY,
@@ -1097,26 +1097,9 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         view.bringSubviewToFront(hapticDial)
     }
 
-    private var usesMoviePreviewCrop: Bool {
-        return hudMode == .sidePanels && !lastStills && stage.bounds.width > 0 && stage.bounds.height > 0
-    }
-
-    /// Rectangle of the source image that is visible in the 16:9 Movie preview.
-    /// Coordinates are normalized to the original camera frame (top-left origin).
+    /// The preview always shows the complete camera frame. Any unused area remains black
+    /// inside the stage instead of trimming the left/right edges to fill a 16:9 rectangle.
     private func visibleSourceRect() -> CGRect {
-        guard usesMoviePreviewCrop, imageSize.height > 0, stage.bounds.height > 0 else {
-            return CGRect(x: 0, y: 0, width: 1, height: 1)
-        }
-        let sourceAspect = imageSize.width / imageSize.height
-        let displayAspect = stage.bounds.width / stage.bounds.height
-        if sourceAspect < displayAspect {
-            let visibleHeight = max(0.001, min(1, sourceAspect / displayAspect))
-            return CGRect(x: 0, y: (1 - visibleHeight) / 2, width: 1, height: visibleHeight)
-        }
-        if sourceAspect > displayAspect {
-            let visibleWidth = max(0.001, min(1, displayAspect / sourceAspect))
-            return CGRect(x: (1 - visibleWidth) / 2, y: 0, width: visibleWidth, height: 1)
-        }
         return CGRect(x: 0, y: 0, width: 1, height: 1)
     }
 
@@ -1151,13 +1134,13 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         let box = stage.bounds
         guard box.width > 0, box.height > 0, imageSize.height > 0 else { return }
         let sourceAspect = imageSize.width * squeeze / imageSize.height
-        let aspect = usesMoviePreviewCrop ? (box.width / box.height) : sourceAspect
+        let aspect = sourceAspect
         var size = CGSize(width: box.width, height: box.width / aspect)
         if size.height > box.height { size = CGSize(width: box.height * aspect, height: box.height) }
         picture.transform = .identity
         picture.bounds = CGRect(origin: .zero, size: size)
-        picture.contentMode = usesMoviePreviewCrop ? .scaleAspectFill : .scaleToFill
-        picture.clipsToBounds = usesMoviePreviewCrop
+        picture.contentMode = .scaleToFill
+        picture.clipsToBounds = false
         personOverlay.frame = picture.bounds
         let limitX = size.width * (zoom - 1) / 2, limitY = size.height * (zoom - 1) / 2
         pan.x = min(max(pan.x, -limitX), limitX)
@@ -2027,8 +2010,8 @@ extension MainViewController {
                             hint: "Build 65 did not return a validated remote option list for the R8 recording level, wind filter or audio noise reduction.",
                             value: "Camera menu", locked: "No verified remote PTP controls", action: nil),
                 open("Presets", "Save and apply favourite HUD/camera setups") { $0.presentPresets() },
-                SettingsRow(title: "Recording Start / Stop Cue",
-                            hint: "Original two-tone camera-style audio acknowledgement",
+                SettingsRow(title: "FX3-Inspired REC Sound",
+                            hint: "Synthesized rising start tone and descending stop tone",
                             value: (UserDefaults.standard.object(forKey: "r8.recordingCue") as? Bool ?? true) ? "On" : "Off",
                             locked: nil) { _, _ in
                     let enabled = UserDefaults.standard.object(forKey: "r8.recordingCue") as? Bool ?? true

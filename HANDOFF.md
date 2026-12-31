@@ -5,7 +5,8 @@ Rules: Swift 5 + Obj-C, xcodegen, iOS 12 target. Never guess PTP codes. Never wr
 Update this file with every change; the build adds the build number and recent commits, and attaches it to the release.
 
 ## Where we are
-- Latest HUD refinement: in HUD 2 / Live Feed Movie mode, the preview fills the full available safe-area height between the rails. The notch-side REC/elapsed-time/SET rail is 56 pt on iPhone; the opposite rail retains the 122 pt 2x6 adjustable-control grid. The Stills/Photo landscape fit calculation is unchanged. Clean Feed uses a rounded red REC telemetry pill with a white dot while recording, tuned for iPhone 13.
+- Recording acknowledgement: the camera recording-state callback plays a synthesized FX3-inspired rising two-tone start cue and a descending stop cue. The existing Settings on/off switch is retained. This is an original synthesized sound, not a Sony recording.
+- Latest HUD refinement: Live Feed Movie mode now aspect-fits the complete camera frame inside the available preview region; it no longer crops the source image to fill a 16:9 rectangle. On iPhone, the Movie-mode notch-side REC/time/SET rail is 52 pt and the opposite 2x6 adjustable-control rail is 116 pt, placing both groups slightly farther toward the outside edges. Geometry is based on the device safe area, not a hard-coded screen size. The Stills/Photo layout is unchanged. Clean Feed retains its rounded red REC telemetry pill with a white dot while recording.
 - Original MainViewController screen remains the default. The redundant HUD 1 mode has been removed. The only control HUD is Live Feed: REC at the top and SET at the bottom of the notch-side rail; adjustable controls are in a 2-column × 6-row grid on the opposite black rail. The feed fills the gap between both rails without controls over the image. Clean Feed remains a separate mode.
 - Build #114 succeeded on GitHub Actions for commit 249bdb143b456aec4d26738a4a291412ebad9e53. The iOS build and IPA packaging steps both completed; artifact `R8Control-ipa` was uploaded. This verifies compilation/packaging only, not the HUD geometry or camera behavior on an iPhone/R8. This follow-up is a documentation-only build refresh to produce a fresh IPA from the same source.
 - Version 1.02. Set the version in VERSION and Support/Info.plist. Add each release to CHANGELOG.md.
@@ -65,7 +66,7 @@ Update this file with every change; the build adds the build number and recent c
 - This is a source-level change only until a real R8/iPhone test confirms the UI and camera response.
 
 ## Known limits / next tests
-1. Verify HUD 1 full-screen aspect-fitted preview and controls in the actual black letterbox bands on iPhone 13 portrait, landscape-left and landscape-right. Also verify HUD 2's notch-side REC/time + SET, opposite-side 2x6 control rail: notch-side REC/time + SET, opposite-side 2x6 control rail, centred 16:9 Movie preview, and rounded red tally pill. Check the portrait 6x2 tray for clipping and legibility.
+1. Verify Live Feed Movie's complete source frame is visible without left/right cropping on iPhone 13 in landscape-left and landscape-right; check the 52 pt REC/time/SET rail and 116 pt opposite 2x6 control rail. Verify Stills/Photo geometry remains unchanged, and check portrait control-tray clipping and legibility. Test the synthesized record-start and stop cues with Audio VU both off and on.
 2. Re-test touch AF against a visible target. The sent normalized coordinates should match the displayed-image tap after the portrait/landscape and 16:9 preview paths are considered.
 3. Re-run the EOS descriptor scan and confirm the 0x2019 Camera Busy storm no longer repeats across all requests; only camera-returned choices may become writable.
 4. Test finite and unlimited interval capture in Stills mode, including stop, mode switch, and recording start. This is app-side scheduling, not the R8's internal interval timer.
@@ -76,3 +77,9 @@ Update this file with every change; the build adds the build number and recent c
 9. PAL/NTSC switching still depends on capturing a valid format list in each system. No independent video-system property is known, so do not invent a PTP command.
 10. Capture a dedicated long-standby log if the R8 raises ERR70. Build 65's supplied log did not contain ERR70; the D120 change blocks one unsafe write path but does not prove a broader camera/transport ERR70 fix.
 11. Do not guess PTP codes. Never write 0xD11B or 0xD1BC.
+
+
+## Latest source update (awaiting CI and iPhone/R8 verification)
+- Movie Live Feed now aspect-fits the full live-view frame instead of using a 16:9 aspect-fill crop. The iPhone Movie rails were tightened to 52 pt and 116 pt so controls sit slightly farther toward the outer edges; Stills/Photo geometry is preserved.
+- Reworked the phone-side recording cue into a clearer rising start and descending stop tone, triggered by the camera recording-state callback. The Settings mute toggle remains.
+- This source change has not been device-tested. Confirm the full camera frame, button spacing and audio output on the iPhone 13 with the EOS R8 connected.
