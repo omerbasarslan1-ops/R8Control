@@ -1,3 +1,9 @@
+## 1.02 (edge-to-edge Movie Live Feed canvas around the notch)
+- Live Feed Movie uses the complete device display bounds for its stage canvas, including the iPhone 13 notch and rounded-corner area. The camera source remains aspect-fitted; no forced 20:9 crop or stretch is applied.
+- Portrait mode uses the natural top/bottom letterbox bands for REC/SET and settings. Landscape uses natural side gutters when wide enough, otherwise dedicated side rails keep controls off the image. All controls remain inside the safe area.
+- The optional HUD auto-hides the home indicator. The original interface and Photo/Stills geometry are unchanged.
+- Requires CI and physical iPhone 13/EOS R8 verification.
+
 ## 1.02 (full-frame Live Feed and FX3-inspired recording cues)
 - Movie Live Feed now aspect-fits the entire camera frame inside its preview stage; it no longer crops the left/right edges to fill a 16:9 rectangle. Any unused area remains black.
 - Tightened the iPhone Movie-mode rails from 56/122 pt to 52/116 pt, nudging REC/time/SET and the opposite 2x6 settings group toward the outside edges. The layout continues to use the actual safe-area dimensions; Stills/Photo geometry is unchanged.

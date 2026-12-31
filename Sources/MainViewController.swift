@@ -55,6 +55,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     private let cleanBottomBar = CleanFeedTelemetryView(frame: .zero)
     private var editingLayout = false
     private let focusPullBar = FocusPullBar(frame: .zero)
+    private var pictureLayoutRect = CGRect.zero
 
     private let tools = ButtonStrip()
     private let actions = ButtonStrip()
@@ -108,6 +109,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     private var focusPullTimer: Timer?
 
     override var prefersStatusBarHidden: Bool { return true }
+    override var prefersHomeIndicatorAutoHidden: Bool { return hudMode != .normal }
     override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge { return [.bottom, .top] }
 
     override func viewDidLoad() {
@@ -115,6 +117,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         view.backgroundColor = .black
 
         stage.clipsToBounds = true
+        stage.backgroundColor = .black
         stage.layer.cornerRadius = 12
         stage.layer.borderColor = R8Theme.tallyRed.withAlphaComponent(0.95).cgColor
         stage.layer.borderWidth = 0
@@ -799,12 +802,13 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         recordButton.isOn = on
         refreshHUDRailLabels()
         // Sleek rounded stage tally border (never a boxy full-screen border around the iPhone 13 notch).
+        let borderWidth: CGFloat = (on && hudMode == .normal) ? 2.5 : 0
         let borderAnim = CABasicAnimation(keyPath: "borderWidth")
         borderAnim.fromValue = stage.layer.borderWidth
-        borderAnim.toValue = on ? 2.5 : 0.0
+        borderAnim.toValue = borderWidth
         borderAnim.duration = 0.22
         stage.layer.add(borderAnim, forKey: "borderWidth")
-        stage.layer.borderWidth = on ? 2.5 : 0.0
+        stage.layer.borderWidth = borderWidth
         tick()
     }
 
@@ -1014,16 +1018,13 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         hud.frame = view.bounds
 
         let video: CGRect
+        var movieUsesNaturalGutters = false
         if hudMode == .sidePanels {
-            // Live Feed: image touches both rail boundaries. The notch-side rail holds
-            // REC/SET; all adjustable camera controls occupy the opposite black rail.
-            let aspect = lastStills
-                ? max(1.0, imageSize.width * squeeze / max(1, imageSize.height))
-                : (16.0 / 9.0)
+            // Use the camera's actual source aspect. Photo/Stills keeps its prior
+            // reserved-rail and portrait tray geometry.
+            let aspect = max(1.0, imageSize.width * squeeze / max(1, imageSize.height))
             if landscape {
                 let mainOnLeft = isPad || notchLeft
-                // Movie mode: narrow the notch-side rail and use the full safe-area
-                // height between the rails. Photo/stills keeps its original fit.
                 let mainWidth: CGFloat = lastStills ? hud.mainSideWidth : (isPad ? 108 : 52)
                 let controlsWidth: CGFloat = (lastStills || isPad) ? hud.controlSideWidth : 116
                 let leftReserve = mainOnLeft ? mainWidth : controlsWidth
@@ -1032,15 +1033,24 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
                                     width: max(120, area.width - leftReserve - rightReserve),
                                     height: area.height)
                 if lastStills {
-                    let width = min(region.width, region.height * aspect)
-                    let height = width / aspect
+                    let stillAspect = max(1.0, imageSize.width * squeeze / max(1, imageSize.height))
+                    let width = min(region.width, region.height * stillAspect)
+                    let height = width / stillAspect
                     video = CGRect(x: region.midX - width / 2, y: region.midY - height / 2,
                                    width: width, height: height)
                 } else {
-                    // Fill all available display height and meet both black control rails.
-                    video = region
+                    // Use natural side gutters for a full-height 3:2 / 4:3 live view.
+                    let naturalImageWidth = min(area.width, area.height * aspect)
+                    let naturalGutter = max(0, (area.width - naturalImageWidth) / 2)
+                    if naturalGutter >= 58 && !isPad {
+                        video = area
+                        movieUsesNaturalGutters = true
+                    } else {
+                        // Wider live-view formats reserve rails to keep controls off the image.
+                        video = region
+                    }
                 }
-            } else {
+            } else if lastStills {
                 let topControls: CGFloat = 50
                 let bottomControls = min(96, max(78, area.height * 0.13))
                 let region = CGRect(x: area.minX, y: area.minY + topControls,
@@ -1050,6 +1060,11 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
                 let height = width / aspect
                 video = CGRect(x: region.midX - width / 2, y: region.midY - height / 2,
                                width: width, height: height)
+            } else {
+                // In portrait the complete image is centred in the safe-area canvas.
+                // HUDControls uses the natural top/bottom letterbox bands for its keys.
+                video = area
+                movieUsesNaturalGutters = true
             }
         } else if landscape {
             tools.frame = CGRect(x: area.minX + 4, y: area.minY + topBarH + 4, width: side, height: area.height - topBarH - 8)
@@ -1073,9 +1088,16 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
 
         picker.frame = CGRect(x: settingsBar.frame.minX, y: settingsBar.frame.minY - (isPad ? 50 : 44),
                               width: settingsBar.frame.width, height: isPad ? 44 : 38)
-        stage.frame = video
-        lutSplitLine.frame = CGRect(x: video.width / 2 - 1, y: 0, width: 2, height: video.height)
-        stage.layer.cornerRadius = hidden ? 0 : (isPad ? 16 : 12)
+        let edgeToEdgeMovieHUD = hudMode == .sidePanels && !lastStills
+        // Use the native screen bounds (iPhone 13 is approximately 19.5:9), including
+        // the notch. Keep the actual camera image in its own safe, aspect-fit rectangle.
+        stage.frame = edgeToEdgeMovieHUD ? view.bounds : video
+        pictureLayoutRect = edgeToEdgeMovieHUD ? view.convert(video, to: stage) : stage.bounds
+        let previewRect = pictureLayoutRect
+        lutSplitLine.frame = CGRect(x: previewRect.midX - 1, y: previewRect.minY,
+                                    width: 2, height: previewRect.height)
+        stage.layer.cornerRadius = (hidden || edgeToEdgeMovieHUD) ? 0 : (isPad ? 16 : 12)
+        stage.layer.borderWidth = (recording && hudMode == .normal) ? 2.5 : 0
         let histW: CGFloat = isPad ? 176 : 128
         let histH: CGFloat = isPad ? 88 : 64
         let waveW: CGFloat = isPad ? 240 : 180
@@ -1090,7 +1112,10 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         layoutPicture()
         // In Live Feed mode the preview frame is flush against the notch-side REC/SET
         // rail and the opposite 2x6 controls rail; no controls are placed over the image.
-        hud.arrange(notchLeft: isPad || notchLeft, videoFrame: video, safeInsets: view.safeAreaInsets)
+        let hudPreviewFrame = movieUsesNaturalGutters
+            ? picture.convert(picture.bounds, to: view)
+            : video
+        hud.arrange(notchLeft: isPad || notchLeft, videoFrame: hudPreviewFrame, safeInsets: view.safeAreaInsets)
         hud.layoutIfNeeded()
         layoutCleanFeedBars(area: area)
         hapticDial.frame = view.bounds
@@ -1131,7 +1156,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     }
 
     private func layoutPicture() {
-        let box = stage.bounds
+        let box = pictureLayoutRect.isEmpty ? stage.bounds : pictureLayoutRect
         guard box.width > 0, box.height > 0, imageSize.height > 0 else { return }
         let sourceAspect = imageSize.width * squeeze / imageSize.height
         let aspect = sourceAspect
@@ -1174,6 +1199,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         let nextRaw = (hudMode.rawValue + 1) % 3
         hudMode = HUDMode(rawValue: nextRaw) ?? .normal
         hidden = (hudMode != .normal)
+        setNeedsUpdateOfHomeIndicatorAutoHidden()
         let showNormal = hudMode == .normal
         let showHUD = hudMode == .sidePanels
         let showRails = hudMode == .sidePanels
