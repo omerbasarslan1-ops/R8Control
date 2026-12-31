@@ -1,7 +1,7 @@
 import UIKit
 
-/// Full screen HUD. The notch side holds only the main key (REC or PHOTO) and SET, above and below
-/// the notch. Everything else sits on the opposite side, so nothing covers the picture.
+/// Full-screen camera HUD. REC/PHOTO and SET stay beside the notch; camera controls
+/// are grouped into adaptive corners over the live preview.
 final class HUDControls: UIView {
     enum Key: CaseIterable {
         case resolution, rate, quality, system, shutter, iris, iso, wb, kelvin, shutterType, drive, zoom, lut
@@ -35,18 +35,13 @@ final class HUDControls: UIView {
     private var recording = false
     private var showKelvin = false
     private var notchLeft = false
+    private var videoFrame = CGRect.zero
     private let isPad = UIDevice.current.userInterfaceIdiom == .pad
     private let modeHaptic = UIImpactFeedbackGenerator(style: .heavy)
     private let recHaptic = UINotificationFeedbackGenerator()
     private let recordingBar = UIView()
 
-    private var keyWidth: CGFloat { return isPad ? 84 : 64 }
-    private var columns: Int { return (!isPad && bounds.width > bounds.height) ? 2 : 1 }
-    var mainSideWidth: CGFloat { return isPad ? 100 : 84 }
-    func controlSideWidth(landscape: Bool) -> CGFloat {
-        let n: CGFloat = (!isPad && landscape) ? 2 : 1
-        return n * keyWidth + (n - 1) * 6 + 12
-    }
+    var mainSideWidth: CGFloat { return isPad ? 100 : 82 }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -55,55 +50,74 @@ final class HUDControls: UIView {
         setButton.onTap = { [weak self] in self?.onSettings?() }
         addSubview(mainButton)
         addSubview(setButton)
+
         recordingBar.backgroundColor = R8Theme.tallyRed
         recordingBar.isUserInteractionEnabled = false
         recordingBar.isHidden = true
         recordingBar.layer.cornerRadius = 4
         if #available(iOS 13.0, *) { recordingBar.layer.cornerCurve = .continuous }
         recordingBar.layer.shadowColor = R8Theme.tallyRed.cgColor
-        recordingBar.layer.shadowOpacity = 0.85
-        recordingBar.layer.shadowRadius = 12
+        recordingBar.layer.shadowOpacity = 0.35
+        recordingBar.layer.shadowRadius = 4
         recordingBar.layer.shadowOffset = .zero
+
         for key in Key.allCases {
-            let b = ActionButton("\(key.title)\n--") {}
-            b.onTap = { [weak self, weak b] in
-                if let b = b { self?.onKey?(key, b) }
+            let button = ActionButton("\(key.title)\n--") {}
+            button.onTap = { [weak self, weak button] in
+                if let button = button { self?.onKey?(key, button) }
             }
-            keys[key] = b
-            addSubview(b)
+            keys[key] = button
+            addSubview(button)
         }
         addSubview(recordingBar)
         applyVisibility()
     }
+
     required init?(coder: NSCoder) { fatalError() }
 
-    /// Touches between keys go to the picture underneath.
+    /// Empty regions remain transparent to touches, allowing tap-to-focus on the image.
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         let hit = super.hitTest(point, with: event)
         return hit === self ? nil : hit
     }
 
-    private var visibleKeys: [Key] {
-        var list: [Key] = stills
-            ? [.shutter, .iris, .iso, .wb, .shutterType, .drive, .zoom, .lut]
-            : [.resolution, .rate, .quality, .system, .shutter, .iris, .iso, .wb, .zoom, .lut]
-        if showKelvin, let i = list.firstIndex(of: .wb) { list.insert(.kelvin, at: i + 1) }
-        return list
+    private var cornerGroups: [[Key]] {
+        var wbCluster: [Key] = [.wb]
+        if showKelvin { wbCluster.append(.kelvin) }
+
+        if stills {
+            return [
+                [.shutter, .iris],
+                [.iso] + wbCluster,
+                [.shutterType, .drive],
+                [.zoom, .lut]
+            ]
+        }
+
+        return [
+            [.resolution, .rate],
+            [.quality, .system],
+            [.shutter, .iris, .iso],
+            wbCluster + [.zoom, .lut]
+        ]
     }
+
+    private var visibleKeys: [Key] { return cornerGroups.flatMap { $0 } }
 
     private func applyVisibility() {
         let visible = visibleKeys
-        for (key, b) in keys { b.isHidden = !visible.contains(key) }
+        for (key, button) in keys { button.isHidden = !visible.contains(key) }
     }
 
     func setValue(_ key: Key, _ value: String, on: Bool = false) {
-        guard let b = keys[key] else { return }
+        guard let button = keys[key] else { return }
         let title = "\(key.title)\n\(value)"
-        if b.title(for: .normal) != title {
-            UIView.transition(with: b, duration: 0.18, options: [.transitionCrossDissolve, .allowUserInteraction],
-                              animations: { b.setTitle(title, for: .normal) }, completion: nil)
+        if button.title(for: .normal) != title {
+            UIView.transition(with: button, duration: 0.18,
+                               options: [.transitionCrossDissolve, .allowUserInteraction],
+                               animations: { button.setTitle(title, for: .normal) }, completion: nil)
         }
-        if b.isOn != on { b.isOn = on }
+        if button.isOn != on { button.isOn = on }
     }
 
     func update(stills: Bool, recording: Bool, showKelvin: Bool) {
@@ -128,58 +142,69 @@ final class HUDControls: UIView {
         guard modeChanged && !isHidden else { layoutIfNeeded(); return }
         modeHaptic.impactOccurred()
         layoutIfNeeded()
-        for (i, b) in ([mainButton] + visibleKeys.compactMap { keys[$0] }).enumerated() {
-            b.alpha = 0
-            b.transform = CGAffineTransform(scaleX: 0.7, y: 0.7)
-            UIView.animate(withDuration: 0.34, delay: 0.025 * Double(i), usingSpringWithDamping: 0.72,
-                           initialSpringVelocity: 0.4, options: [.allowUserInteraction], animations: {
-                b.alpha = 1
-                b.transform = .identity
+        for (index, button) in ([mainButton] + visibleKeys.compactMap { keys[$0] }).enumerated() {
+            button.alpha = 0
+            button.transform = CGAffineTransform(scaleX: 0.7, y: 0.7)
+            UIView.animate(withDuration: 0.34, delay: 0.025 * Double(index),
+                           usingSpringWithDamping: 0.72, initialSpringVelocity: 0.4,
+                           options: [.allowUserInteraction], animations: {
+                button.alpha = 1
+                button.transform = .identity
             }, completion: nil)
         }
     }
 
-    func arrange(notchLeft: Bool) {
+    func arrange(notchLeft: Bool, videoFrame: CGRect) {
         self.notchLeft = notchLeft
+        self.videoFrame = videoFrame
         setNeedsLayout()
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let top = max(14, safeAreaInsets.top + 6)
-        let bottom = bounds.height - max(14, safeAreaInsets.bottom + 6)
-        // bounds/center rather than frame: a key may be mid-press with a transform.
-        func place(_ b: UIView, _ r: CGRect) {
-            b.bounds = CGRect(origin: .zero, size: r.size)
-            b.center = CGPoint(x: r.midX, y: r.midY)
+        func place(_ button: UIView, _ rect: CGRect) {
+            button.bounds = CGRect(origin: .zero, size: rect.size)
+            button.center = CGPoint(x: rect.midX, y: rect.midY)
         }
+
         let side: CGFloat = isPad ? 76 : 64
         let leftMargin = max(6, safeAreaInsets.left + 6)
         let rightMargin = max(6, safeAreaInsets.right + 6)
+        let top = max(14, safeAreaInsets.top + 6)
+        let bottom = bounds.height - max(14, safeAreaInsets.bottom + 6)
         let mainX = notchLeft ? leftMargin : bounds.width - rightMargin - side
         place(mainButton, CGRect(x: mainX, y: top + 16, width: side, height: side))
         place(setButton, CGRect(x: mainX, y: bottom - 66, width: side, height: 50))
-        // Keep the primary REC / PHOTO control circular; the tally is a separate status light.
         mainButton.layer.cornerRadius = side / 2
 
-        let list = visibleKeys
-        let cols = columns
-        let rows = (list.count + cols - 1) / cols
-        let gap: CGFloat = 6
-        let keyH = min(isPad ? 54 : 46, (bottom - top - gap * CGFloat(rows - 1)) / CGFloat(rows))
-        let blockW = CGFloat(cols) * keyWidth + CGFloat(cols - 1) * gap
-        let startX = notchLeft ? bounds.width - rightMargin - blockW : leftMargin
-        let startY = max(top, (bounds.height - CGFloat(rows) * keyH - CGFloat(rows - 1) * gap) / 2)
-        for (i, key) in list.enumerated() {
-            guard let b = keys[key] else { continue }
-            place(b, CGRect(x: startX + CGFloat(i % cols) * (keyWidth + gap),
-                            y: startY + CGFloat(i / cols) * (keyH + gap), width: keyWidth, height: keyH))
+        let preview = videoFrame == .zero ? bounds.inset(by: safeAreaInsets) : videoFrame
+        let keyWidth: CGFloat = isPad ? 78 : (preview.width < 500 ? 48 : 56)
+        let keyHeight: CGFloat = isPad ? 44 : 36
+        let gap: CGFloat = 5
+        let edgeInset: CGFloat = 10
+        let topY = preview.minY + max(edgeInset, safeAreaInsets.top + 8)
+        let bottomY = preview.maxY - max(edgeInset, safeAreaInsets.bottom + 8) - keyHeight
+
+        for (index, group) in cornerGroups.enumerated() {
+            let groupWidth = CGFloat(group.count) * keyWidth + CGFloat(max(0, group.count - 1)) * gap
+            let leftCorner = index % 2 == 0
+            let topCorner = index < 2
+            let x = leftCorner ? preview.minX + edgeInset : preview.maxX - edgeInset - groupWidth
+            let y = topCorner ? topY : bottomY
+            for (column, key) in group.enumerated() {
+                guard let button = keys[key] else { continue }
+                place(button, CGRect(x: x + CGFloat(column) * (keyWidth + gap),
+                                     y: y, width: keyWidth, height: keyHeight))
+            }
         }
-        let tallyHeight: CGFloat = isPad ? 18 : 16
-        let tallyInset = max(12, safeAreaInsets.left + 10)
-        recordingBar.frame = CGRect(x: tallyInset, y: max(4, safeAreaInsets.top + 3),
-                                    width: max(0, bounds.width - 2 * tallyInset), height: tallyHeight)
-        recordingBar.layer.cornerRadius = 4
+
+        // Small, centered tally light — kept independent of the circular REC/PHOTO key.
+        let tallyWidth = min(bounds.width * 0.38, isPad ? 320 : 250)
+        let tallyHeight: CGFloat = isPad ? 9 : 7
+        recordingBar.frame = CGRect(x: bounds.midX - tallyWidth / 2,
+                                    y: max(4, safeAreaInsets.top + 4),
+                                    width: tallyWidth, height: tallyHeight)
+        recordingBar.layer.cornerRadius = tallyHeight / 2
         bringSubviewToFront(recordingBar)
     }
 }
