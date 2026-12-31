@@ -1754,7 +1754,6 @@ extension MainViewController {
         }
         let onOff: (Bool) -> String = { $0 ? "On" : "Off" }
         let extendedSettings: [(Setting, String, String)] = [
-            (.imageFormat, "Image Format", "JPEG, RAW and cRAW combinations"),
             (.colorSpace, "Color Space", "sRGB or Adobe RGB"),
             (.wbAdjustA, "White Balance Shift A", "Blue / amber axis"),
             (.wbAdjustB, "White Balance Shift B", "Magenta / green axis"),
@@ -1818,6 +1817,9 @@ extension MainViewController {
                 camRow(.driveMode, "Drive", "Single, continuous or timer"),
                 camRow(.ev, "Exposure Compensation", "In-camera exposure compensation"),
                 camRow(.pictureStyle, "Picture Style", "In-camera look"),
+                SettingsRow(title: "Image Quality (RAW / cRAW / JPEG)",
+                            hint: "Remote changes are disabled. Canon D120 is a packed 16-bit RAW/JPEG pair; the old app sent it as a 32-bit ordinal and could trigger ERR70. Change this setting on the camera for now.",
+                            value: "Camera menu", locked: "Remote write disabled for safety", action: nil),
                 SettingsRow(title: "Bulb Timer",
                             hint: "Remote held-shutter timing was not validated in Build 65; use the R8's own Bulb Timer menu.",
                             value: "Camera menu", locked: "Not yet remotely controllable", action: nil)]),
