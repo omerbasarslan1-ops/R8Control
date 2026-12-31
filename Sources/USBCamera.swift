@@ -240,6 +240,7 @@ final class USBCamera: Camera {
         liveViewPaused = false
         criticalInFlight = false
         eventPollPending = false
+        extendedEOSDiscoveryRequested = false
         watchdogWork?.cancel()
         watchdogWork = nil
         queue.removeAll()
@@ -275,6 +276,10 @@ final class USBCamera: Camera {
             return
         }
         extendedEOSDiscoveryRequested = true
+        // Stop scheduling live-view and event-poll traffic while descriptor requests run.
+        // Build 65 showed repeated 0x2019 responses when this scan competed with live view.
+        pauseLiveView()
+        criticalInFlight = true
         let properties: [(String, UInt32)] = [
             ("Exposure Compensation", 0xD104),
             ("White Balance Shift A", 0xD10B), ("White Balance Shift B", 0xD10C),
@@ -284,21 +289,27 @@ final class USBCamera: Camera {
             ("Movie Servo AF", 0xD179), ("Auto Lighting Optimization", 0xD1C1),
             ("Continuous AF", 0xD1C9), ("Auto Exposure Bracketing", 0xD1D9)
         ]
-        DebugLog.shared.add("EOS R8 descriptor scan: \(properties.count) read-only requests")
+        DebugLog.shared.add("EOS R8 descriptor scan: \(properties.count) read-only requests; live view paused")
         requestExtendedEOSProperty(properties, index: 0)
     }
 
     private func requestExtendedEOSProperty(_ properties: [(String, UInt32)], index: Int) {
         guard running, properties.indices.contains(index) else { return }
         let (name, code) = properties[index]
-        send(0x9127, [code], retries: 2) { [weak self] _, result in
-            guard let self = self else { return }
+        send(0x9127, [code], retries: 3) { [weak self] _, result in
+            guard let self = self, self.running else { return }
             DebugLog.shared.add(String(format: "EOS DESC %@ 0x%04X -> %@", name, code, PTPCode.describe(result)))
             if index + 1 < properties.count {
-                self.requestExtendedEOSProperty(properties, index: index + 1)
+                // Give the R8 a quiet interval between descriptor transactions.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.30) {
+                    self.requestExtendedEOSProperty(properties, index: index + 1)
+                }
             } else {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                    self.pollEvents()
+                self.extendedEOSDiscoveryRequested = false
+                self.criticalInFlight = false
+                self.pollEvents()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    self.resumeLiveView()
                     self.delegate?.cameraStatus("EOS scan complete — available controls are in Settings")
                 }
             }
@@ -319,6 +330,7 @@ final class USBCamera: Camera {
         latestWrite.removeAll()
         lastRecordingState = false
         testing = false
+        extendedEOSDiscoveryRequested = false
     }
 
     func pauseLiveView() { liveViewPaused = true }
@@ -534,8 +546,15 @@ final class USBCamera: Camera {
                 self.statTransfer += took
                 let span = Date().timeIntervalSince(self.statStart)
                 if span >= 5 {
+                    let measuredFPS = Double(self.statFrames) / span
+                    let measuredUniqueFPS = Double(self.statUnique) / span
+                    let measuredTransferMS = 1000 * self.statTransfer / Double(self.statFrames)
+                    self.telemetry.liveViewFPS = measuredFPS
+                    self.telemetry.uniqueLiveViewFPS = measuredUniqueFPS
+                    self.telemetry.transferMilliseconds = measuredTransferMS
+                    self.delegate?.cameraTelemetry(self.telemetry)
                     DebugLog.shared.add(String(format: "LV rate %.1f fps (%.1f new), camera+cable %.0f ms per frame, %d Hz poll",
-                                               Double(self.statFrames) / span, Double(self.statUnique) / span, 1000 * self.statTransfer / Double(self.statFrames), USBCamera.fastLiveView ? 60 : 30))
+                                               measuredFPS, measuredUniqueFPS, measuredTransferMS, USBCamera.fastLiveView ? 60 : 30))
                     self.statStart = Date(); self.statFrames = 0; self.statTransfer = 0; self.statUnique = 0
                 }
             }
@@ -826,12 +845,14 @@ final class USBCamera: Camera {
     }
 
     func autofocus(at point: CGPoint) {
-        let p = AFCalibration.apply(point)
-        let nx = max(0.0, min(1.0, p.x))
-        let ny = max(0.0, min(1.0, p.y))
+        // MainViewController has already converted the screen tap into normalized
+        // coordinates inside the displayed camera image. Do not apply another
+        // unverified offset here: Build 65 showed the tap being shifted by +6–9%.
+        let nx = max(0.0, min(1.0, point.x))
+        let ny = max(0.0, min(1.0, point.y))
         let cx = UInt32(round(nx * sensorSize.width))
         let cy = UInt32(round(ny * sensorSize.height))
-        DebugLog.shared.add(String(format: "Touch AF -> norm(%.2f, %.2f) sensor(%u, %u / %dx%d) [0x915B mode=3]",
+        DebugLog.shared.add(String(format: "Touch AF tap->sensor norm(%.3f, %.3f) sensor(%u, %u / %dx%d) [0x915B mode=3]",
                                    nx, ny, cx, cy, Int(sensorSize.width), Int(sensorSize.height)))
         send(Op.touchAF, [3, cx, cy], highPriority: true, retries: 2) { [weak self] _, code in
             guard let self = self else { return }
