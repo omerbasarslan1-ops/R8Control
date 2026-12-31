@@ -36,7 +36,7 @@ final class RecordingCue {
             let frameCount = toneFrames[index]
             for frame in 0..<frameCount {
                 let progress = Double(frame) / Double(max(1, frameCount))
-                let envelope = min(1.0, progress * 14.0, (1.0 - progress) * 14.0)
+                let envelope = min(1.0, min(progress * 14.0, (1.0 - progress) * 14.0))
                 let phase = 2.0 * Double.pi * tone.0 * Double(frame) / 44_100.0
                 samples[cursor + frame] = Float(sin(phase) * 0.13 * envelope)
             }
