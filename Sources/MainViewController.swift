@@ -1093,7 +1093,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         guard usesMoviePreviewCrop, imageSize.height > 0, stage.bounds.height > 0 else {
             return CGRect(x: 0, y: 0, width: 1, height: 1)
         }
-        let sourceAspect = imageSize.width * squeeze / imageSize.height
+        let sourceAspect = imageSize.width / imageSize.height
         let displayAspect = stage.bounds.width / stage.bounds.height
         if sourceAspect < displayAspect {
             let visibleHeight = max(0.001, min(1, sourceAspect / displayAspect))
@@ -1214,8 +1214,11 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     private func wirePersonAutoCapture() {
         personDetector.onDetections = { [weak self] boxes in
             guard let self = self else { return }
-            self.personOverlay.normalizedBoxes = boxes.map { self.displayRect(fromSourceRect: $0) }
-            guard self.trackAFWithPerson, let first = boxes.first else { return }
+            let visibleBoxes = boxes.map { self.displayRect(fromSourceRect: $0) }
+                .filter { !$0.isNull && !$0.isEmpty }
+            self.personOverlay.normalizedBoxes = visibleBoxes
+            guard self.trackAFWithPerson,
+                  let first = boxes.first(where: { let rect = self.displayRect(fromSourceRect: $0); return !rect.isNull && !rect.isEmpty }) else { return }
             let now = Date().timeIntervalSince1970
             guard now - self.lastPersonAFTime >= 1.2 else { return }
             self.lastPersonAFTime = now
