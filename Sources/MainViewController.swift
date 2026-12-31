@@ -585,7 +585,6 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
             pickerVC = UIDocumentPickerViewController(documentTypes: [String(kUTTypeData), String(kUTTypeText)], in: .import)
         }
         pickerVC.delegate = self
-        if let wifiCam = pickerVC as? WiFiCamera { wifiCam.onPTPIPDetected = { [weak self] host in self?.switchToPTPIP(host: host) } }
         present(pickerVC, animated: true)
     }
 
@@ -1473,8 +1472,6 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     }
 
     func switchToPTPIP(host: String) {
-        guard !ptpipFallbackAttempted else { return }
-        ptpipFallbackAttempted = true
         DebugLog.shared.add("Auto-switching from CCAPI to PTP/IP on \(host):15740")
         camera?.disconnect()
         if #available(iOS 15.2, *) {
@@ -1484,14 +1481,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
             camera = usbCam
             usbCam.connect()
         } else {
-            let ptpip = PTPIPTransport(host: host)
-            ptpip.onReady = { [weak self] name in
-                self?.status.text = "PTP/IP ready: \(name)"
-            }
-            ptpip.onError = { [weak self] err in
-                self?.status.text = "PTP/IP: \(err.localizedDescription)"
-            }
-            ptpip.start()
+            status.text = "PTP/IP requires iOS 15.2+"
         }
     }
 
