@@ -20,7 +20,9 @@ NS_ASSUME_NONNULL_BEGIN
                          completion:(void (^)(UIImage * _Nullable image))completion;
 - (void)downloadFileForIdentifier:(NSString *)identifier
                            toURL:(NSURL *)destinationURL
-                      completion:(void (^)(NSURL * _Nullable savedURL, NSError * _Nullable error))completion;
+                         progress:(void (^)(double fraction))progress
+                       completion:(void (^)(NSURL * _Nullable savedURL, NSError * _Nullable error))completion;
+- (void)cancelDownload;
 @end
 
 NS_ASSUME_NONNULL_END
