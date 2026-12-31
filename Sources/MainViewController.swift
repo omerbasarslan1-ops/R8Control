@@ -248,47 +248,8 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
                 self?.assists.peakingColor = c
             },
             toggle("FALSE\nCOLOR") { [weak self] in self?.assists.falseColor.toggle(); return self?.assists.falseColor ?? false },
-            cycle("WAVE\nFORM", [("OFF", WaveformMode.off), ("LUMA", .luma), ("RGB", .rgbParade)]) { [weak self] (m: WaveformMode) in
-                guard let s = self else { return }
-                s.assists.waveformMode = m
-                s.assists.waveform = (m != .off)
-                s.setAnimatedVisibility(s.waveform, visible: m != .off)
-            },
-            toggle("VEC\nSCOPE") { [weak self] in
-                guard let s = self else { return false }
-                s.assists.vectorscope.toggle()
-                s.setAnimatedVisibility(s.vectorscopeView, visible: s.assists.vectorscope)
-                return s.assists.vectorscope
-            },
             toggle("AUDIO\nVU") { [weak self] in
                 return self?.toggleAudioVU() ?? false
-            },
-            toggle("HISTO\nGRAM") { [weak self] in
-                guard let s = self else { return false }
-                s.assists.histogram.toggle()
-                s.setAnimatedVisibility(s.histogram, visible: s.assists.histogram)
-                return s.assists.histogram
-            },
-            cycle("DESQZ", [("OFF", 1.0), ("1.33x", 1.33), ("1.5x", 1.5), ("1.6x", 1.6), ("1.8x", 1.8), ("2x", 2.0)]) { [weak self] (v: Double) in
-                guard let self = self else { return }
-                self.squeeze = CGFloat(v)
-                UIView.animate(withDuration: 0.25, delay: 0, usingSpringWithDamping: 0.85, initialSpringVelocity: 0.4, options: [.allowUserInteraction], animations: {
-                    self.layoutPicture()
-                }, completion: nil)
-            },
-            cycle("GUIDE", [("OFF", 0.0), ("2.39:1", 2.39), ("2:1", 2.0), ("16:9", 16.0 / 9.0), ("4:3", 4.0 / 3.0), ("1:1", 1.0), ("9:16", 9.0 / 16.0)]) { [weak self] (v: Double) in
-                self?.guideRatio = CGFloat(v)
-                self?.overlay.ratio = CGFloat(v)
-            },
-            cycle("GRID", [("OFF", 0), ("3x3", 1), ("4x4", 2)]) { [weak self] in self?.overlay.grid = $0 },
-            toggle("CROSS\nHAIR") { [weak self] in self?.overlay.cross.toggle(); return self?.overlay.cross ?? false },
-            cycle("D-ZOOM", [("1x", 1.0), ("2x", 2.0), ("4x", 4.0)]) { [weak self] (v: Double) in
-                guard let self = self else { return }
-                self.zoom = CGFloat(v)
-                self.pan = .zero
-                UIView.animate(withDuration: 0.26, delay: 0, usingSpringWithDamping: 0.82, initialSpringVelocity: 0.5, options: [.allowUserInteraction], animations: {
-                    self.layoutPicture()
-                }, completion: nil)
             },
             cycle("CAM\nZOOM", [("1x", 1), ("5x", 5), ("10x", 10)]) { [weak self] (lvl: Int) in
                 self?.camera?.setCameraZoom(level: lvl)
@@ -304,7 +265,6 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
                 UIView.animate(withDuration: 0.22, animations: { self.layoutPicture() })
                 return self.flipped
             },
-            toggle("MONO") { [weak self] in self?.assists.mono.toggle(); return self?.assists.mono ?? false },
             ActionButton("⚙ SETTINGS") { [weak self] in self?.presentSettings() }
         ]
         assignDefaultIDs(defaultToolButtons, prefix: "tool")
@@ -331,15 +291,16 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
                 self?.haptic.impactOccurred()
                 self?.camera?.takePhoto()
             },
+            ActionButton("VIDEO\nFORMAT") { [weak self] in self?.presentVideoFormatSheet() },
             ActionButton("AF") { [weak self] in
                 self?.camera?.autofocus()
                 if let s = self { s.focusReticle.show(at: CGPoint(x: s.stage.bounds.midX, y: s.stage.bounds.midY)) }
             },
             focusPullButton,
-            ActionButton("◀◀ NEAR") { [weak self] in self?.stepFocus(-2) },
-            ActionButton("◀ NEAR") { [weak self] in self?.stepFocus(-1) },
-            ActionButton("FAR ▶") { [weak self] in self?.stepFocus(1) },
-            ActionButton("FAR ▶▶") { [weak self] in self?.stepFocus(2) },
+            ActionButton("NEAR <<") { [weak self] in self?.stepFocus(-2) },
+            ActionButton("NEAR <") { [weak self] in self?.stepFocus(-1) },
+            ActionButton("FAR >") { [weak self] in self?.stepFocus(1) },
+            ActionButton("FAR >>") { [weak self] in self?.stepFocus(2) },
             toggle("PHONE\nREC") { [weak self] in self?.togglePhoneRecording() ?? false },
             ActionButton("FRAME\nGRAB") { [weak self] in self?.grab() },
             cycle("TIMELAPSE", [("OFF", 0.0), ("2s", 2.0), ("5s", 5.0), ("10s", 10.0), ("30s", 30.0)]) { [weak self] (v: Double) in
@@ -403,7 +364,14 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         }
         picker.itemSize = CGSize(width: 78, height: 38)
         picker.buttons = state.options.map { option in
-            let b = ActionButton(option) { [weak self] in self?.camera?.set(s, to: option) }
+            let b = ActionButton(option) { [weak self] in
+                guard let self = self else { return }
+                if s == .framerate {
+                    self.setVideoFormatOption(option)
+                } else {
+                    self.camera?.set(s, to: option)
+                }
+            }
             b.isOn = option == state.current
             return b
         }
@@ -752,7 +720,42 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         if hudMode == .sidePanels { showToast(text) }
     }
 
-    func cameraModeChanged() { refreshHUDRailLabels() }
+    func cameraModeChanged() {
+        syncVideoFormatSetting()
+        refreshHUDRailLabels()
+    }
+
+    private func syncVideoFormatSetting() {
+        guard let usb = camera as? ModeSwitching else { return }
+        let options = usb.videoFormats
+        guard !options.isEmpty else { return }
+
+        let active = formatParts(usb.videoFormat)
+        let variants = options.filter {
+            let candidate = formatParts($0)
+            return candidate.size == active.size && candidate.rate == active.rate
+        }
+        let qualityIndex = Int(usb.qualityLabel.split(separator: "/").first ?? "1") ?? 1
+        let current = variants.indices.contains(qualityIndex - 1)
+            ? variants[qualityIndex - 1]
+            : (variants.first ?? usb.videoFormat)
+        let next = SettingState(current: current, options: options)
+
+        guard states[.framerate]?.current != next.current ||
+              states[.framerate]?.options != next.options else { return }
+        states[.framerate] = next
+        rebuildSettings()
+        if openSetting == .framerate { rebuildPicker() }
+    }
+
+    private func setVideoFormatOption(_ option: String) {
+        guard let usb = camera as? ModeSwitching,
+              let index = usb.videoFormats.firstIndex(of: option) else {
+            camera?.set(.framerate, to: option)
+            return
+        }
+        usb.setVideoFormat(index)
+    }
 
     private func showToast(_ text: String) {
         toast.text = text
@@ -774,6 +777,13 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     }
 
     func cameraSetting(_ setting: Setting, _ state: SettingState) {
+        // The observed 0xD20D format table is authoritative for active movie size and frame rate.
+        if setting == .framerate,
+           let usb = camera as? ModeSwitching,
+           !usb.videoFormats.isEmpty {
+            syncVideoFormatSetting()
+            return
+        }
         let old = states[setting]
         if old?.current == state.current && old?.options == state.options { return }
         states[setting] = state
@@ -1476,6 +1486,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     }
 
     private func refreshHUDRailLabels() {
+        syncVideoFormatSetting()
         let usb = camera as? ModeSwitching
         let stills = usb?.isStills ?? false
         if stills != lastStills {
@@ -1522,13 +1533,18 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     }
 
     func presentVideoFormatSheet() {
+        syncVideoFormatSetting()
         let vc = VideoFormatSheetViewController(
             isUSBOrPTPIP: isUSBOrPTPIPConnection(),
-            currentFramerate: { [weak self] in self?.states[.framerate] },
+            currentFramerate: { [weak self] in
+                guard let self = self else { return nil }
+                self.syncVideoFormatSetting()
+                return self.states[.framerate]
+            },
             currentIS: { [weak self] in self?.states[.stabilization] },
             currentShutters: { [weak self] in self?.states[.shutter]?.options ?? [] },
-            onSelectFramerate: { [weak self] opt in self?.camera?.set(.framerate, to: opt) },
-            onSelectIS: { [weak self] opt in self?.camera?.set(.stabilization, to: opt) },
+            onSelectFramerate: { [weak self] opt in self?.setVideoFormatOption(opt) },
+            onSelectIS: { [weak self] in self?.camera?.set(.stabilization, to: $0) },
             onSelectShutter: { [weak self] opt in self?.camera?.set(.shutter, to: opt) },
             onOpenMapper: { [weak self] in self?.presentPropInspector() }
         )
@@ -1645,20 +1661,7 @@ extension MainViewController {
                 camRow(.afOperation, "AF Operation", "One-Shot or Servo"),
                 toolRow("PEAKING", "Focus Peaking", "Highlights sharp edges", onOff(assists.peaking))]),
             SettingsSection(title: "Video & Monitor", rows: [
-                camRow(.framerate, "Movie Size", "Resolution and frame rate"),
-                SettingsRow(title: "Video Format", hint: "Resolution and frame rate",
-                            value: (camera as? ModeSwitching)?.videoFormat ?? "Not reported",
-                            locked: ((camera as? ModeSwitching)?.videoFormats.isEmpty ?? true) ? "Switch to movie mode once so the camera lists formats" : nil) { [weak self] host, cell in
-                    guard let usb = self?.camera as? ModeSwitching else { return }
-                    let sheet = UIAlertController(title: "Video Format", message: nil, preferredStyle: .actionSheet)
-                    for (i, name) in usb.videoFormats.enumerated() {
-                        sheet.addAction(UIAlertAction(title: name, style: .default) { _ in usb.setVideoFormat(i) })
-                    }
-                    sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-                    sheet.popoverPresentationController?.sourceView = cell
-                    sheet.popoverPresentationController?.sourceRect = cell.bounds
-                    host.present(sheet, animated: true)
-                },
+                open("Video Format / FPS / IS", "Select 4K or FHD, frame rate, Movie Digital IS and 180° shutter") { $0.presentVideoFormatSheet() },
                 SettingsRow(title: "60 Hz Live View Test", hint: "Polls the camera at 60 Hz instead of 30. Off at every launch",
                             value: USBCamera.fastLiveView ? "On" : "Off", locked: nil) { _, _ in
                     USBCamera.fastLiveView.toggle()
@@ -1695,6 +1698,15 @@ extension MainViewController {
                 },
                 open("LUT", "Preview look on this device") { $0.presentLUTMenu() },
                 toolRow("FALSE", "False Color", "Exposure shown as colours", onOff(assists.falseColor)),
+                toolRow("MONO", "Monochrome Preview", "Black-and-white monitoring preview", onOff(assists.mono)),
+                toolRow("D-ZOOM", "Digital Preview Zoom", "Magnify the iPhone preview", "\(Int(zoom))x"),
+                toolRow("CROSS", "Crosshair", "Centre framing crosshair", onOff(overlay.cross)),
+                toolRow("GRID", "Grid", "Composition grid", overlay.grid == 0 ? "Off" : (overlay.grid == 1 ? "3x3" : "4x4")),
+                toolRow("GUIDE", "Frame Guides", "Aspect-ratio overlays", guideRatio == 0 ? "Off" : String(format: "%.2f:1", Double(guideRatio))),
+                toolRow("VEC", "Vectorscope", "Colour distribution monitor", onOff(assists.vectorscope)),
+                toolRow("HISTO", "Histogram", "Luminance distribution monitor", onOff(assists.histogram)),
+                toolRow("WAVE", "Waveform", "Luma or RGB-parade monitor", onOff(assists.waveform)),
+                toolRow("DESQZ", "Anamorphic De-squeeze", "Preview anamorphic footage", String(format: "%.2gx", Double(squeeze))),
                 SettingsRow(title: "Audio Meter (iPhone Mic)", hint: "Uses the iPhone microphone, not camera audio",
                             value: audioVUEnabled ? "On" : "Off", locked: nil) { [weak self] _, _ in
                     _ = self?.toggleAudioVU()
@@ -1719,7 +1731,7 @@ extension MainViewController {
                             value: latestTelemetry?.lens ?? "--", locked: "Read only, reported by the camera", action: nil),
                 SettingsRow(title: "Remaining Shots", hint: "Space left on the card",
                             value: latestTelemetry?.remainingShots.map { "\($0)" } ?? "--", locked: "Read only, reported by the camera", action: nil),
-                open("Customize HUD", "Drag HUD buttons anywhere and tap Done") { $0.setEditingLayout(true) },
+                open("Customize HUD", "Reorder the home-screen control strips and tap Done") { $0.setEditingLayout(true) },
                 open("Card Browser", "Photos and videos on the SD card") { $0.presentCardBrowser() },
                 open("Live Debug Log", "Diagnostics, error filter and share") { s in
                     let vc = DebugLogViewController()

@@ -38,6 +38,7 @@ final class HUDControls: UIView {
     private let isPad = UIDevice.current.userInterfaceIdiom == .pad
     private let modeHaptic = UIImpactFeedbackGenerator(style: .heavy)
     private let recHaptic = UINotificationFeedbackGenerator()
+    private let recordingBar = UIView()
 
     private var keyWidth: CGFloat { return isPad ? 84 : 64 }
     private var columns: Int { return (!isPad && bounds.width > bounds.height) ? 2 : 1 }
@@ -54,6 +55,9 @@ final class HUDControls: UIView {
         setButton.onTap = { [weak self] in self?.onSettings?() }
         addSubview(mainButton)
         addSubview(setButton)
+        recordingBar.backgroundColor = R8Theme.tallyRed
+        recordingBar.isUserInteractionEnabled = false
+        recordingBar.isHidden = true
         for key in Key.allCases {
             let b = ActionButton("\(key.title)\n--") {}
             b.onTap = { [weak self, weak b] in
@@ -62,6 +66,7 @@ final class HUDControls: UIView {
             keys[key] = b
             addSubview(b)
         }
+        addSubview(recordingBar)
         applyVisibility()
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -102,6 +107,7 @@ final class HUDControls: UIView {
         self.stills = stills
         self.recording = recording
         self.showKelvin = showKelvin
+        recordingBar.isHidden = !recording
 
         let title = recording ? "■ STOP" : (stills ? "◉\nPHOTO" : "● REC")
         if mainButton.title(for: .normal) != title {
@@ -142,10 +148,13 @@ final class HUDControls: UIView {
             b.center = CGPoint(x: r.midX, y: r.midY)
         }
         let side: CGFloat = isPad ? 76 : 64
-        let mainX = notchLeft ? 10 : bounds.width - side - 10
+        let leftMargin = max(6, safeAreaInsets.left + 6)
+        let rightMargin = max(6, safeAreaInsets.right + 6)
+        let mainX = notchLeft ? leftMargin : bounds.width - rightMargin - side
         place(mainButton, CGRect(x: mainX, y: top + 16, width: side, height: side))
         place(setButton, CGRect(x: mainX, y: bottom - 66, width: side, height: 50))
-        mainButton.layer.cornerRadius = side / 2
+        // A compact rounded square is easier to hit and reads more like a camera shutter key.
+        mainButton.layer.cornerRadius = min(17, side * 0.25)
 
         let list = visibleKeys
         let cols = columns
@@ -153,12 +162,14 @@ final class HUDControls: UIView {
         let gap: CGFloat = 6
         let keyH = min(isPad ? 54 : 46, (bottom - top - gap * CGFloat(rows - 1)) / CGFloat(rows))
         let blockW = CGFloat(cols) * keyWidth + CGFloat(cols - 1) * gap
-        let startX = notchLeft ? bounds.width - blockW - 6 : 6
+        let startX = notchLeft ? bounds.width - rightMargin - blockW : leftMargin
         let startY = max(top, (bounds.height - CGFloat(rows) * keyH - CGFloat(rows - 1) * gap) / 2)
         for (i, key) in list.enumerated() {
             guard let b = keys[key] else { continue }
             place(b, CGRect(x: startX + CGFloat(i % cols) * (keyWidth + gap),
                             y: startY + CGFloat(i / cols) * (keyH + gap), width: keyWidth, height: keyH))
         }
+        recordingBar.frame = CGRect(x: 0, y: 0, width: bounds.width, height: 2)
+        bringSubviewToFront(recordingBar)
     }
 }

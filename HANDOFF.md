@@ -16,7 +16,17 @@ Update this file with every change; the build adds the build number and recent c
 - 0xD1C2: 1 movie, 0 stills. 0xD21A: 0 EFCS, 3 electronic (both match libgphoto2).
 - No property seen for the video system: only 0xD20D changed when it was switched on the camera.
 
-## Next
-1. Set PAL once and NTSC once on the camera, run Self Test, read the FMT and TEST lines.
-2. Turn High Frame Rate on in the camera and capture the log to find 100-180p.
-3. Then: shutter-style record button, mode dial, value dials, iPad mini 2 speed, Wi-Fi.
+## Build 56 changes
+- The main quick FPS selector now uses the observed 0xD20D format list and writes a selected captured entry. The separately auto-mapped 0xD1xx property is no longer treated as the authoritative active format when 0xD20D formats are present.
+- The unified 4K/FHD/FPS/Movie Digital IS/180° shutter sheet is now accessible from the main action strip and Settings.
+- Rare monitoring tools moved to Settings; the home tool strip is shorter.
+- HUD main control now has a rounded-square shape, honors left/right safe-area insets for the iPhone notch, and displays a 2-point red top tally while recording.
+- This is a source-level change only until a real R8/iPhone test confirms the UI and camera response.
+
+## Known limits / next tests
+1. Re-test format switching from the main quick FPS picker, the unified sheet, and HUD; verify that the active format label follows the camera's 0xD20D event.
+2. Keep 60 Hz polling opt-in for now. Build 55 measured 0.0 new frames immediately after switching to 4K 59.94p; enabling faster polling by default before resolving that stall could make the camera appear frozen.
+3. PAL/NTSC switching still depends on capturing a valid format list in each system. No independent video-system property is known, so do not invent a PTP command.
+4. Capture a dedicated long-standby log if the R8 raises ERR70. Build 55's short log does not contain ERR70, so no safe recovery fix has been validated yet.
+5. Next hardware work: verify live-view restart after format change; profile USB transfer + decode/display at 60 Hz; then focus on fully editable HUD placement, original record-start/stop audio cues, and expanding only libgphoto2-verified settings.
+6. Do not guess PTP codes. Do not write 0xD11B or 0xD1BC.

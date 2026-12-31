@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.02 (build 56 changes; awaiting camera verification)
+- Made the observed 0xD20D video-format list the source of truth for the quick FPS selector; quick selections now write the captured format entry instead of the separate experimental 0xD1xx mapping.
+- Wired the existing unified 4K / FHD / FPS / Movie Digital IS / 180° shutter sheet into the main action strip and Settings; removed duplicate Movie Size / Video Format rows.
+- Moved rarely used monitor overlays (monochrome, digital zoom, crosshair, grid, guides, vectorscope, histogram, waveform, de-squeeze) out of the main tool strip and into Settings.
+- Updated the full-screen HUD for iPhone notch safe areas, a squarer REC/PHOTO key, and a thin red recording tally along the top edge.
+- Clarified near/far focus-step labels.
+- 60 Hz polling remains opt-in until a camera test shows stable frame delivery after format changes; the build-55 test recorded zero new frames immediately after switching to 4K 59.94p.
+
 ## 1.02 (not yet tested on camera)
 - Fixed swapped `afOperation` (0xD108) codes: 0x01 is AI Servo, 0x02 is AI Focus (verified against libgphoto2)
 - Fixed swapped `driveMode` (0xD106) codes (0x04 High, 0x05 Low, 0x06 Silent single) and added Video, Cont Timer, Super HS (`High+`), and silent modes
