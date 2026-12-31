@@ -5,6 +5,7 @@ Rules: Swift 5 + Obj-C, xcodegen, iOS 12 target. Never guess PTP codes. Never wr
 Update this file with every change; the build adds the build number and recent commits, and attaches it to the release.
 
 ## Where we are
+- Latest HUD refinement: in HUD 2 / Live Feed Movie mode, the preview fills the full available safe-area height between the rails. The notch-side REC/elapsed-time/SET rail is 56 pt on iPhone; the opposite rail retains the 122 pt 2x6 adjustable-control grid. The Stills/Photo landscape fit calculation is unchanged. Clean Feed uses a rounded red REC telemetry pill with a white dot while recording, tuned for iPhone 13.
 - Original MainViewController screen remains the default. The redundant HUD 1 mode has been removed. The only control HUD is Live Feed: REC at the top and SET at the bottom of the notch-side rail; adjustable controls are in a 2-column × 6-row grid on the opposite black rail. The feed fills the gap between both rails without controls over the image. Clean Feed remains a separate mode.
 - Build #114 succeeded on GitHub Actions for commit 249bdb143b456aec4d26738a4a291412ebad9e53. The iOS build and IPA packaging steps both completed; artifact `R8Control-ipa` was uploaded. This verifies compilation/packaging only, not the HUD geometry or camera behavior on an iPhone/R8. This follow-up is a documentation-only build refresh to produce a fresh IPA from the same source.
 - Version 1.02. Set the version in VERSION and Support/Info.plist. Add each release to CHANGELOG.md.

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.02 (HUD 2 Movie full-height feed and Clean Feed red REC pill)
+- HUD 2 Movie mode fills the available safe-area height between the side rails instead of aspect-fitting the 16:9 image inside a narrower rectangle. The slimmer 56 pt iPhone notch-side rail holds REC/timecode/SET; the opposite 122 pt rail keeps the 2-column × 6-row adjustable controls.
+- The Stills/Photo geometry path is unchanged.
+- Clean Feed displays a rounded red recording pill with white dot/text while recording; standby returns to the neutral dark telemetry pill. The 10 pt corner radius is suited to iPhone 13 dimensions.
+
 ## 1.02 (single Live Feed HUD with notch-side REC/SET and opposite 2x6 controls)
 - Removed the redundant HUD 1 mode. The original UI remains the default; the HUD toggle/double-tap cycles Original UI → Live Feed → Clean Feed.
 - Live Feed keeps the wide Movie preview between two black side rails. On iPhone, narrowed the notch-side rail to 68 pt so the image starts closer to the notch's safe-area endpoint. REC stays at the top and SET at the bottom of that rail.

@@ -702,12 +702,13 @@ final class CleanFeedTelemetryView: UIView {
         alpha = 0
 
         bgPill.backgroundColor = UIColor(white: 0, alpha: 0.45)
-        bgPill.layer.cornerRadius = 8
+        bgPill.layer.cornerRadius = 10
         if #available(iOS 13.0, *) { bgPill.layer.cornerCurve = .continuous }
+        bgPill.layer.masksToBounds = true
         addSubview(bgPill)
 
         dot.layer.cornerRadius = 3.5
-        dot.backgroundColor = R8Theme.tallyRed
+        dot.backgroundColor = .white
         dot.isHidden = true
         addSubview(dot)
 
@@ -735,10 +736,16 @@ final class CleanFeedTelemetryView: UIView {
     func update(text: String, showRecDot: Bool, insideBlackBar: Bool) {
         textLabel.text = text
         dot.isHidden = !showRecDot
+        // Clean Feed uses a rounded red recording pill while recording.
+        // In standby it returns to the neutral dark telemetry background.
+        bgPill.backgroundColor = showRecDot
+            ? R8Theme.tallyRed.withAlphaComponent(0.96)
+            : UIColor(white: 0, alpha: 0.45)
         bgPill.alpha = insideBlackBar ? 0.0 : 1.0
+        dot.backgroundColor = showRecDot ? .white : R8Theme.tallyRed
         textLabel.textColor = showRecDot
-            ? UIColor(red: 1.0, green: 0.85, blue: 0.85, alpha: 0.95)
-            : UIColor(white: 0.88, alpha: 0.86)
+            ? UIColor.white
+            : UIColor(white: 0.88, alpha: 0.90)
         setNeedsLayout()
     }
 }

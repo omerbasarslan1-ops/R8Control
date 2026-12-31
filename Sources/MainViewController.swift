@@ -1022,17 +1022,24 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
                 : (16.0 / 9.0)
             if landscape {
                 let mainOnLeft = isPad || notchLeft
-                let mainWidth = hud.mainSideWidth
-                let controlsWidth = hud.controlSideWidth
+                // Movie mode: narrow the notch-side rail and use the full safe-area
+                // height between the rails. Photo/stills keeps its original fit.
+                let mainWidth: CGFloat = lastStills ? hud.mainSideWidth : (isPad ? 108 : 56)
+                let controlsWidth: CGFloat = hud.controlSideWidth
                 let leftReserve = mainOnLeft ? mainWidth : controlsWidth
                 let rightReserve = mainOnLeft ? controlsWidth : mainWidth
                 let region = CGRect(x: area.minX + leftReserve, y: area.minY,
                                     width: max(120, area.width - leftReserve - rightReserve),
                                     height: area.height)
-                let width = min(region.width, region.height * aspect)
-                let height = width / aspect
-                video = CGRect(x: region.midX - width / 2, y: region.midY - height / 2,
-                               width: width, height: height)
+                if lastStills {
+                    let width = min(region.width, region.height * aspect)
+                    let height = width / aspect
+                    video = CGRect(x: region.midX - width / 2, y: region.midY - height / 2,
+                                   width: width, height: height)
+                } else {
+                    // Fill all available display height and meet both black control rails.
+                    video = region
+                }
             } else {
                 let topControls: CGFloat = 50
                 let bottomControls = min(96, max(78, area.height * 0.13))
