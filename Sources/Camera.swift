@@ -74,6 +74,9 @@ struct CameraTelemetry {
     var batteryLevelText: String?
     var remainingShots: Int?
     var lens: String?
+    var liveViewFPS: Double? = nil
+    var uniqueLiveViewFPS: Double? = nil
+    var transferMilliseconds: Double? = nil
     var overheatWarning: Bool = false
 }
 
