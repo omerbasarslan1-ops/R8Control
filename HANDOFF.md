@@ -20,7 +20,7 @@ Update this file with every change; the build adds the build number and recent c
 - Late in the session, the phone-side processing log reached 76 ms per frame. Camera/cable transfer was still around 14–16 ms at 30 fps, so processing/display cost on the phone is a separate performance limit to investigate.
 - PAL probe still failed. There is still no verified independent video-system property; do not invent a PAL/NTSC PTP write.
 
-## Build 66 source changes (awaiting CI and device verification)
+## Post-Build 65 source changes (awaiting CI and device verification)
 - HUD corner controls now use the root controller's safe-area insets explicitly and clamp their frames to the visible camera preview. REC/PHOTO and SET remain on the notch-side rail.
 - Touch AF no longer applies the unexplained extra coordinate offset seen in Build 65. Verify on a known target in portrait and both landscape orientations.
 - Extended EOS descriptor scanning pauses live-view scheduling and limits competing event/frame traffic, retries busy results, spaces descriptor requests, and restarts live view afterwards.
