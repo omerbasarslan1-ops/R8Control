@@ -36,6 +36,7 @@ final class HUDControls: UIView {
     private var showKelvin = false
     private var notchLeft = false
     private var videoFrame = CGRect.zero
+    private var parentSafeInsets = UIEdgeInsets.zero
     private let isPad = UIDevice.current.userInterfaceIdiom == .pad
     private let modeHaptic = UIImpactFeedbackGenerator(style: .heavy)
     private let recHaptic = UINotificationFeedbackGenerator()
@@ -154,9 +155,10 @@ final class HUDControls: UIView {
         }
     }
 
-    func arrange(notchLeft: Bool, videoFrame: CGRect) {
+    func arrange(notchLeft: Bool, videoFrame: CGRect, safeInsets: UIEdgeInsets) {
         self.notchLeft = notchLeft
         self.videoFrame = videoFrame
+        self.parentSafeInsets = safeInsets
         setNeedsLayout()
     }
 
@@ -167,29 +169,45 @@ final class HUDControls: UIView {
             button.center = CGPoint(x: rect.midX, y: rect.midY)
         }
 
+        // Use the root controller's insets explicitly. A full-screen child overlay
+        // can report zero safeAreaInsets on some iPhone orientations.
+        let safe = bounds.inset(by: parentSafeInsets)
+        let previewCandidate = videoFrame.isEmpty ? safe : videoFrame.intersection(bounds)
+        let previewIntersection = previewCandidate.intersection(safe)
+        let preview = previewIntersection.isEmpty ? safe : previewIntersection
+
         let side: CGFloat = isPad ? 76 : 64
-        let leftMargin = max(6, safeAreaInsets.left + 6)
-        let rightMargin = max(6, safeAreaInsets.right + 6)
-        let top = max(14, safeAreaInsets.top + 6)
-        let bottom = bounds.height - max(14, safeAreaInsets.bottom + 6)
-        let mainX = notchLeft ? leftMargin : bounds.width - rightMargin - side
-        place(mainButton, CGRect(x: mainX, y: top + 16, width: side, height: side))
-        place(setButton, CGRect(x: mainX, y: bottom - 66, width: side, height: 50))
+        let mainX = notchLeft ? safe.minX + 6 : safe.maxX - side - 6
+        let mainY = safe.minY + 16
+        place(mainButton, CGRect(x: mainX, y: mainY, width: side, height: side))
+        place(setButton, CGRect(x: mainX, y: safe.maxY - 66, width: side, height: 50))
         mainButton.layer.cornerRadius = side / 2
 
-        let preview = videoFrame == .zero ? bounds.inset(by: safeAreaInsets) : videoFrame
-        let keyWidth: CGFloat = isPad ? 78 : (preview.width < 500 ? 48 : 56)
+        let baseWidth: CGFloat = isPad ? 78 : (preview.width < 500 ? 48 : 56)
         let keyHeight: CGFloat = isPad ? 44 : 36
         let gap: CGFloat = 5
-        let edgeInset: CGFloat = 10
-        let topY = preview.minY + max(edgeInset, safeAreaInsets.top + 8)
-        let bottomY = preview.maxY - max(edgeInset, safeAreaInsets.bottom + 8) - keyHeight
+        let edgeInset: CGFloat = isPad ? 12 : 10
+        let maxColumns = max(1, cornerGroups.map { $0.count }.max() ?? 1)
+        let availableWidth = max(40, preview.width - edgeInset * 2)
+        let widthForGroup = (availableWidth - CGFloat(maxColumns - 1) * gap) / CGFloat(maxColumns)
+        let keyWidth = max(30, min(baseWidth, widthForGroup))
+        let groupWidthFor = { (count: Int) -> CGFloat in
+            CGFloat(count) * keyWidth + CGFloat(max(0, count - 1)) * gap
+        }
+
+        let minX = preview.minX + edgeInset
+        let maxX = preview.maxX - edgeInset
+        let minY = max(preview.minY + edgeInset, safe.minY + edgeInset)
+        let maxY = min(preview.maxY - edgeInset - keyHeight, safe.maxY - edgeInset - keyHeight)
+        let topY = min(minY, maxY)
+        let bottomY = max(minY, maxY)
 
         for (index, group) in cornerGroups.enumerated() {
-            let groupWidth = CGFloat(group.count) * keyWidth + CGFloat(max(0, group.count - 1)) * gap
+            let groupWidth = groupWidthFor(group.count)
             let leftCorner = index % 2 == 0
             let topCorner = index < 2
-            let x = leftCorner ? preview.minX + edgeInset : preview.maxX - edgeInset - groupWidth
+            let proposedX = leftCorner ? minX : maxX - groupWidth
+            let x = max(minX, min(proposedX, maxX - groupWidth))
             let y = topCorner ? topY : bottomY
             for (column, key) in group.enumerated() {
                 guard let button = keys[key] else { continue }
@@ -198,11 +216,11 @@ final class HUDControls: UIView {
             }
         }
 
-        // Small, centered tally light — kept independent of the circular REC/PHOTO key.
+        // Small centered tally; controls remain inside the camera preview safe area.
         let tallyWidth = min(bounds.width * 0.38, isPad ? 320 : 250)
         let tallyHeight: CGFloat = isPad ? 9 : 7
         recordingBar.frame = CGRect(x: bounds.midX - tallyWidth / 2,
-                                    y: max(4, safeAreaInsets.top + 4),
+                                    y: max(4, parentSafeInsets.top + 4),
                                     width: tallyWidth, height: tallyHeight)
         recordingBar.layer.cornerRadius = tallyHeight / 2
         bringSubviewToFront(recordingBar)
