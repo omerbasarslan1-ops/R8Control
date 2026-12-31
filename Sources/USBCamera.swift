@@ -1028,7 +1028,7 @@ enum CanonValues {
         case .wbAdjustA, .wbAdjustB:
             return String(format: "%+d", Int(v) - 9)
         case .autoPowerOff:
-            let options = ["15 min", "30 min", "1 min", "3 min", "5 min", "10 min", "30 min", "Off", "Auto"]
+            let options = ["15 sec", "30 sec", "1 min", "3 min", "5 min", "10 min", "30 min", "Off", "Auto"]
             return options.indices.contains(Int(v)) ? options[Int(v)] : "Power \(v)"
         case .imageFormat:
             let formats = [
