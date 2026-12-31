@@ -1,7 +1,7 @@
 # Changelog
 
 ## 1.02 (post-Build 65 source changes; awaiting CI and device verification)
-- Corrected the full-screen HUD's left/right corner placement using the root view's explicit safe-area insets and clamped the four groups to the visible preview.
+- Corrected the full-screen HUD's left/right corner placement using the root view's explicit safe-area insets, clamped the four groups to the visible preview, and reserved the notch-side REC/PHOTO + SET rail from the same safe-area frame so the preview cannot overlap it.
 - Removed the unverified extra Touch AF coordinate transform exposed by Build 65; tap points now go to the camera using the normalized displayed-image coordinate.
 - Paused live-view scheduling during documented Canon EOS descriptor scans, added quiet spacing/retries, and resumed live view afterwards to reduce the Build 65 0x2019 Camera Busy storm.
 - Added measured camera live-view FPS, unique-frame FPS and USB transfer time plus iPhone decode/image-processing time to the HUD/Settings diagnostics.
