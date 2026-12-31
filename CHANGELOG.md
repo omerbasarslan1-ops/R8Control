@@ -3,6 +3,14 @@
 ## 1.02 (build 59 changes; awaiting camera verification)
 - Added a single-in-flight guard for PTP event polling so a slow or unanswered GetEvent request cannot accumulate redundant polls during long standby sessions. This hardens the queue but does not establish the root cause of camera Err70.
 
+## 1.02 (build 61 changes; awaiting device verification)
+- Arranged live-feed settings into adaptive preview-corner groups; REC/PHOTO and SET remain on the notch-side edge.
+- Removed NEAR/FAR step keys and the A↔B focus-pull pill from the live-feed action strip.
+- Added an original synthesized recording start/stop cue with a Settings mute switch.
+- Added Settings-only EOS R8 controls from the libgphoto2 camera profile; a control appears only after a read-only descriptor request returns options.
+- Enabled 60 Hz polling by default on capable devices with a 30 Hz low-memory fallback. Build 59 measured about 44 new fps at 4K 59.94p, not a full 60.
+- Reduced the FX3-inspired tally to a smaller centered bar.
+
 ## 1.02 (build 56 changes; awaiting camera verification)
 - Made the observed 0xD20D video-format list the source of truth for the quick FPS selector; quick selections now write the captured format entry instead of the separate experimental 0xD1xx mapping.
 - Wired the existing unified 4K / FHD / FPS / Movie Digital IS / 180° shutter sheet into the main action strip and Settings; removed duplicate Movie Size / Video Format rows.

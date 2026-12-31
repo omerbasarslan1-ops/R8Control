@@ -20,6 +20,14 @@ Update this file with every change; the build adds the build number and recent c
 - PTP GetEvent polling is now limited to one in-flight request. The guard is cleared on completion, transport loss, disconnect, and reconnect to avoid building a queue of redundant idle polls.
 - This is a transport-queue stability improvement, not a proven fix for Canon Err70. A dedicated long-standby trace is still required.
 
+## Build 61 changes
+- Full-screen camera setting keys are grouped into four adaptive preview corners; REC/PHOTO and SET stay on the notch-side edge.
+- Removed the NEAR/FAR step keys and A↔B focus-pull pill from the live-feed action strip.
+- Added an original synthesized two-tone recording start/stop cue with a Settings mute switch.
+- Added Settings-only Canon EOS R8 controls documented by the libgphoto2 R8 profile; descriptors are requested read-only and settings appear only when the camera reports choices.
+- 60 Hz polling defaults on capable devices and remains 30 Hz on low-memory hardware. Build 59 measured about 44 new fps at 4K 59.94p (not 60); 30 Hz measured about 29–30 fps.
+- Reduced the tally to a small centered indicator.
+
 ## Build 56 changes
 - The main quick FPS selector now uses the observed 0xD20D format list and writes a selected captured entry. The separately auto-mapped 0xD1xx property is no longer treated as the authoritative active format when 0xD20D formats are present.
 - The unified 4K/FHD/FPS/Movie Digital IS/180° shutter sheet is now accessible from the main action strip and Settings.

@@ -16,6 +16,14 @@ enum VideoSystem: String, CaseIterable {
 
 enum Setting: String, CaseIterable, Codable {
     case iso, shutter, aperture, wb, kelvin, ev, framerate, stabilization, driveMode, meteringMode, afOperation, pictureStyle
+    case colorSpace, wbAdjustA, wbAdjustB, autoPowerOff, imageFormat, afMethod, continuousAF
+    case highISONR, autoLightingOptimization, aspectRatio, aeb, movieServoAF
+
+    static let quickAccessCases: [Setting] = [
+        .iso, .shutter, .aperture, .wb, .kelvin, .ev, .framerate,
+        .stabilization, .driveMode, .meteringMode, .afOperation, .pictureStyle
+    ]
+
     var title: String {
         switch self {
         case .iso: return "ISO"
@@ -30,6 +38,18 @@ enum Setting: String, CaseIterable, Codable {
         case .meteringMode: return "METER"
         case .afOperation: return "AF OP"
         case .pictureStyle: return "STYLE"
+        case .colorSpace: return "COLOR"
+        case .wbAdjustA: return "WB A"
+        case .wbAdjustB: return "WB B"
+        case .autoPowerOff: return "POWER"
+        case .imageFormat: return "IMAGE"
+        case .afMethod: return "AF AREA"
+        case .continuousAF: return "CONT AF"
+        case .highISONR: return "HIGH ISO NR"
+        case .autoLightingOptimization: return "ALO"
+        case .aspectRatio: return "ASPECT"
+        case .aeb: return "AEB"
+        case .movieServoAF: return "MOVIE AF"
         }
     }
 }

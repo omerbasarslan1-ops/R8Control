@@ -66,7 +66,6 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     private var recordStart: Date?
     private var recordButton: ActionButton!
     private var lutButton: ActionButton!
-    private var focusPullButton: ActionButton!
     private var autoButton: ActionButton!
     private var audioVUButton: ActionButton!
     private var sysToolButton: ActionButton!
@@ -178,13 +177,10 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
 
         tools.vertical = true
         actions.vertical = true
-        [tools, actions, settingsBar, picker, focusPullBar].forEach { view.addSubview($0) }
+        [tools, actions, settingsBar, picker].forEach { view.addSubview($0) }
         wireReorderableStrips()
         picker.isHidden = true
         picker.alpha = 0
-        focusPullBar.isHidden = true
-        focusPullBar.alpha = 0
-        wireFocusPullBar()
         buildButtons()
 
         // Single tap on picture = Touch AF; Double tap = toggle fullscreen HUD.
@@ -277,14 +273,6 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         }
         recordButton.isTally = true
 
-        focusPullButton = ActionButton("PULL\nA↔B") { [weak self] in
-            guard let self = self else { return }
-            self.showFocusPull.toggle()
-            self.focusPullButton.isOn = self.showFocusPull
-            self.setAnimatedVisibility(self.focusPullBar, visible: self.showFocusPull && !self.hidden)
-            self.focusPullBar.update(current: self.focusPos, pointA: self.focusPointA, pointB: self.focusPointB, moving: self.focusPullTimer != nil)
-        }
-
         let defaultActionButtons: [ActionButton] = [
             recordButton,
             ActionButton("PHOTO") { [weak self] in
@@ -296,11 +284,6 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
                 self?.camera?.autofocus()
                 if let s = self { s.focusReticle.show(at: CGPoint(x: s.stage.bounds.midX, y: s.stage.bounds.midY)) }
             },
-            focusPullButton,
-            ActionButton("NEAR <<") { [weak self] in self?.stepFocus(-2) },
-            ActionButton("NEAR <") { [weak self] in self?.stepFocus(-1) },
-            ActionButton("FAR >") { [weak self] in self?.stepFocus(1) },
-            ActionButton("FAR >>") { [weak self] in self?.stepFocus(2) },
             toggle("PHONE\nREC") { [weak self] in self?.togglePhoneRecording() ?? false },
             ActionButton("FRAME\nGRAB") { [weak self] in self?.grab() },
             cycle("TIMELAPSE", [("OFF", 0.0), ("2s", 2.0), ("5s", 5.0), ("10s", 10.0), ("30s", 30.0)]) { [weak self] (v: Double) in
@@ -798,6 +781,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     func cameraRecording(_ on: Bool) {
         guard on != recording else { return }
         recording = on
+        RecordingCue.shared.play(started: on)
         personDetector.notifyExternalRecordingState(on)
         recordStart = on ? Date() : nil
         recordButton.setTitle(on ? "■ STOP" : "● REC", for: .normal)
@@ -1005,14 +989,12 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         // landscapeRight has the notch on the left. Without a notch the main key goes on the right.
         let notchLeft = !isPad && orientation == .landscapeRight
         hud.frame = view.bounds
-        hud.arrange(notchLeft: notchLeft)
 
         let video: CGRect
         if hudMode == .sidePanels {
             let mainW = hud.mainSideWidth
-            let controlW = hud.controlSideWidth(landscape: view.bounds.width > view.bounds.height)
-            video = CGRect(x: notchLeft ? mainW : controlW, y: 0,
-                           width: max(80, view.bounds.width - mainW - controlW), height: view.bounds.height)
+            video = CGRect(x: notchLeft ? mainW : 0, y: 0,
+                           width: max(80, view.bounds.width - mainW), height: view.bounds.height)
         } else if landscape {
             tools.frame = CGRect(x: area.minX + 4, y: area.minY + topBarH + 4, width: side, height: area.height - topBarH - 8)
             actions.frame = CGRect(x: area.maxX - side - 4, y: area.minY + topBarH + 4, width: side, height: area.height - topBarH - 8)
@@ -1035,11 +1017,8 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
 
         picker.frame = CGRect(x: settingsBar.frame.minX, y: settingsBar.frame.minY - (isPad ? 50 : 44),
                               width: settingsBar.frame.width, height: isPad ? 44 : 38)
-        let pullAnchorY = picker.isHidden ? settingsBar.frame.minY : picker.frame.minY
-        focusPullBar.frame = CGRect(x: settingsBar.frame.minX, y: max(video.minY + 8, pullAnchorY - 70),
-                                    width: settingsBar.frame.width, height: 64)
-
         stage.frame = video
+        hud.arrange(notchLeft: notchLeft, videoFrame: video)
         if hudMode == .sidePanels {
             recPill.frame = CGRect(x: video.midX - recPill.frame.width / 2, y: max(6, view.safeAreaInsets.top + 2),
                                    width: recPill.frame.width, height: recPill.frame.height)
@@ -1121,7 +1100,6 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
             if !showNormal { normalViews.forEach { $0.isHidden = true } }
             if !showRails { self.hud.isHidden = true; self.toast.alpha = 0 }
             self.rebuildPicker()
-            self.setAnimatedVisibility(self.focusPullBar, visible: self.showFocusPull && showNormal)
         }
         if showRails { status.text = "Side-Panel HUD (double-tap for Clean Feed)" }
     }
@@ -1285,13 +1263,13 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
 
     private func orderedSettings() -> [Setting] {
         guard let saved = UserDefaults.standard.stringArray(forKey: "r8.order.settings"), !saved.isEmpty else {
-            return Setting.allCases
+            return Setting.quickAccessCases
         }
         var result: [Setting] = []
         for raw in saved {
             if let s = Setting(rawValue: raw), !result.contains(s) { result.append(s) }
         }
-        for s in Setting.allCases where !result.contains(s) { result.append(s) }
+        for s in Setting.quickAccessCases where !result.contains(s) { result.append(s) }
         return result
     }
 
@@ -1656,6 +1634,37 @@ extension MainViewController {
             }
         }
         let onOff: (Bool) -> String = { $0 ? "On" : "Off" }
+        let extendedSettings: [(Setting, String, String)] = [
+            (.imageFormat, "Image Format", "JPEG, RAW and cRAW combinations"),
+            (.colorSpace, "Color Space", "sRGB or Adobe RGB"),
+            (.wbAdjustA, "White Balance Shift A", "Blue / amber axis"),
+            (.wbAdjustB, "White Balance Shift B", "Magenta / green axis"),
+            (.autoPowerOff, "Auto Power Off", "Camera inactivity timer"),
+            (.afMethod, "AF Method / Area", "Live Spot, Flexible Zone or Whole Area"),
+            (.continuousAF, "Continuous AF", "Continuous autofocus in live view"),
+            (.highISONR, "High ISO Noise Reduction", "Off, Low, Normal, High or Multi-Shot"),
+            (.autoLightingOptimization, "Auto Lighting Optimization", "In-camera highlight/shadow optimization"),
+            (.aspectRatio, "Photo Aspect Ratio", "3:2, 1:1, 4:3, 16:9 or 1.6x"),
+            (.aeb, "Auto Exposure Bracketing", "Exposure bracket range"),
+            (.movieServoAF, "Movie Servo AF", "Continuous movie autofocus")
+        ]
+        let extendedRows = extendedSettings.compactMap { item -> SettingsRow? in
+            let (setting, title, hint) = item
+            guard let state = states[setting], !state.options.isEmpty else { return nil }
+            return camRow(setting, title, hint)
+        }
+        let discoveryRow = SettingsRow(
+            title: "Discover More Canon EOS Controls",
+            hint: "Request documented R8 descriptors. A setting appears only when the camera returns choices.",
+            value: "Scan",
+            locked: camera is USBCamera ? nil : "USB / PTP-IP connection required"
+        ) { [weak self] _, _ in
+            (self?.camera as? USBCamera)?.discoverExtendedEOSSettings()
+        }
+        let extendedEOSSection = SettingsSection(
+            title: "Additional Canon EOS Controls",
+            rows: extendedRows + [discoveryRow]
+        )
         return [
             SettingsSection(title: "Exposure & Image", rows: [
                 camRow(.shutter, "Shutter Speed", "Exposure time. May be locked by HF Anti-Flicker"),
@@ -1664,14 +1673,15 @@ extension MainViewController {
                 camRow(.wb, "White Balance", "Colour of the light"),
                 camRow(.meteringMode, "Metering", "How exposure is measured"),
                 camRow(.driveMode, "Drive", "Single, continuous or timer"),
+                camRow(.ev, "Exposure Compensation", "In-camera exposure compensation"),
                 camRow(.pictureStyle, "Picture Style", "In-camera look")]),
             SettingsSection(title: "Focus & Zoom", rows: [
                 camRow(.afOperation, "AF Operation", "One-Shot or Servo"),
                 toolRow("PEAKING", "Focus Peaking", "Highlights sharp edges", onOff(assists.peaking))]),
             SettingsSection(title: "Video & Monitor", rows: [
                 open("Video Format / FPS / IS", "Select 4K or FHD, frame rate, Movie Digital IS and 180° shutter") { $0.presentVideoFormatSheet() },
-                SettingsRow(title: "60 Hz Live View Test", hint: "Polls the camera at 60 Hz instead of 30. Off at every launch",
-                            value: USBCamera.fastLiveView ? "On" : "Off", locked: nil) { _, _ in
+                SettingsRow(title: "Live View Poll Rate", hint: "60 Hz by default on modern devices; 30 Hz fallback on low-memory hardware.",
+                            value: USBCamera.fastLiveView ? "60 Hz" : "30 Hz", locked: nil) { _, _ in
                     USBCamera.fastLiveView.toggle()
                     DebugLog.shared.add("Live view poll \(USBCamera.fastLiveView ? 60 : 30) Hz")
                 },
@@ -1764,12 +1774,20 @@ extension MainViewController {
                     _ = self?.toggleAudioVU()
                 },
                 open("Presets", "Save and apply favourite HUD/camera setups") { $0.presentPresets() },
+                SettingsRow(title: "Recording Start / Stop Cue",
+                            hint: "Original two-tone camera-style audio acknowledgement",
+                            value: (UserDefaults.standard.object(forKey: "r8.recordingCue") as? Bool ?? true) ? "On" : "Off",
+                            locked: nil) { _, _ in
+                    let enabled = UserDefaults.standard.object(forKey: "r8.recordingCue") as? Bool ?? true
+                    UserDefaults.standard.set(!enabled, forKey: "r8.recordingCue")
+                },
                 SettingsRow(title: "Video System", hint: "Experimental. Set each system once on the camera first",
                             value: (camera as? ModeSwitching)?.currentSystem?.rawValue ?? "--",
                             locked: camera is ModeSwitching ? nil : "Needs a USB or Wi-Fi connection") { [weak self] _, _ in
                     guard let usb = self?.camera as? ModeSwitching else { return }
                     usb.switchVideoSystem(to: usb.currentSystem == .pal ? .ntsc : .pal)
                 }]),
+            extendedEOSSection,
             SettingsSection(title: "Connection", rows: [
                 open("Connect Camera", "USB, Wi-Fi (Same network / AP), Bluetooth or demo") { $0.chooseConnection() },
                 SettingsRow(title: "Battery Status", hint: "Camera battery and iPhone battery side by side",

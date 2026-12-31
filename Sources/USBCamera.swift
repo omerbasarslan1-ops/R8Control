@@ -58,7 +58,19 @@ final class USBCamera: Camera {
             .driveMode: 0xD106, // PTP_DPC_CANON_EOS_DriveMode
             .meteringMode: 0xD107, // PTP_DPC_CANON_EOS_MeteringMode
             .afOperation: 0xD108, // PTP_DPC_CANON_EOS_FocusMode
-            .pictureStyle: 0xD110 // PTP_DPC_CANON_EOS_PictureStyle
+            .pictureStyle: 0xD110, // PTP_DPC_CANON_EOS_PictureStyle
+            .wbAdjustA: 0xD10B, // PTP_DPC_CANON_EOS_WhiteBalanceAdjustA
+            .wbAdjustB: 0xD10C, // PTP_DPC_CANON_EOS_WhiteBalanceAdjustB
+            .colorSpace: 0xD10F, // PTP_DPC_CANON_EOS_ColorSpace
+            .autoPowerOff: 0xD114, // PTP_DPC_CANON_EOS_AutoPowerOff
+            .imageFormat: 0xD120, // PTP_DPC_CANON_EOS_ImageFormat
+            .afMethod: 0xD13C, // PTP_DPC_CANON_EOS_AFSelectFocusArea
+            .aspectRatio: 0xD194, // PTP_DPC_CANON_EOS_MultiAspect
+            .highISONR: 0xD178, // PTP_DPC_CANON_EOS_HighISONoiseReduction
+            .movieServoAF: 0xD179, // PTP_DPC_CANON_EOS_MovieServoAF
+            .autoLightingOptimization: 0xD1C1, // PTP_DPC_CANON_EOS_AloMode
+            .continuousAF: 0xD1C9, // PTP_DPC_CANON_EOS_ContinousAFMode
+            .aeb: 0xD1D9 // PTP_DPC_CANON_EOS_AEB
         ]
         if let isProp = CanonMovieRegistry.shared.boundProp(for: .stabilization) {
             map[.stabilization] = isProp
@@ -82,31 +94,50 @@ final class USBCamera: Camera {
     private var shutterTypeValues: [UInt32] = []
     private var testing = false
     private var modeDirty = false
-    /// 30 Hz is the default on every launch; 60 Hz only for testing.
-    static var fastLiveView = false
+    /// Modern devices default to 60 Hz; low-memory legacy devices keep 30 Hz.
+    static var fastLiveView = ProcessInfo.processInfo.physicalMemory > 2_200_000_000 &&
+                              ProcessInfo.processInfo.processorCount > 2
 
-    // MARK: Extended libgphoto2 EOS properties (Experimental)
-    static let experimentalEOSProps: [(name: String, code: UInt32)] = [
-        ("Metering Mode", 0xD104),
-        ("Drive Mode", 0xD106),
-        ("AF Mode", 0xD108),
-        ("Focus Mode", 0xD10A),
-        ("EV Compensation", 0xD10E),
-        ("Picture Style", 0xD110),
-        ("Color Space", 0xD114),
-        ("Flash EV Comp", 0xD115),
-        ("High ISO NR", 0xD116),
-        ("Long Exp NR", 0xD117),
-        ("Auto Lighting Opt", 0xD118),
-        ("Image Quality", 0xD120),
-        ("Exposure Sim", 0xD179)
-    ]
+    // EOS R8 controls identified in libgphoto2's camera profile.
+    // Descriptor reads are read-only; a setting becomes writable only after choices are returned.
+    private var extendedEOSDiscoveryRequested = false
 
-    func setExperimentalProp(_ prop: UInt32, value: UInt32) {
-        setProp(prop, value) { [weak self] ok, code in
-            DebugLog.shared.add(String(format: "EXP prop=0x%04X val=0x%X -> %@", prop, value, ok ? "OK" : PTPCode.describe(code)))
-            if !ok {
-                self?.delegate?.cameraStatus(String(format: "Prop 0x%04X refused: %@", prop, PTPCode.describe(code)))
+    func discoverExtendedEOSSettings() {
+        guard running else {
+            delegate?.cameraStatus("Connect the R8 over USB or PTP/IP before scanning EOS controls")
+            return
+        }
+        guard !extendedEOSDiscoveryRequested else {
+            delegate?.cameraStatus("EOS control scan already requested for this connection")
+            return
+        }
+        extendedEOSDiscoveryRequested = true
+        let properties: [(String, UInt32)] = [
+            ("Exposure Compensation", 0xD104),
+            ("White Balance Shift A", 0xD10B), ("White Balance Shift B", 0xD10C),
+            ("Color Space", 0xD10F), ("Auto Power Off", 0xD114),
+            ("Image Format", 0xD120), ("AF Method", 0xD13C),
+            ("Aspect Ratio", 0xD194), ("High ISO Noise Reduction", 0xD178),
+            ("Movie Servo AF", 0xD179), ("Auto Lighting Optimization", 0xD1C1),
+            ("Continuous AF", 0xD1C9), ("Auto Exposure Bracketing", 0xD1D9)
+        ]
+        DebugLog.shared.add("EOS R8 descriptor scan: \(properties.count) read-only requests")
+        requestExtendedEOSProperty(properties, index: 0)
+    }
+
+    private func requestExtendedEOSProperty(_ properties: [(String, UInt32)], index: Int) {
+        guard running, properties.indices.contains(index) else { return }
+        let (name, code) = properties[index]
+        send(0x9127, [code], retries: 2) { [weak self] _, result in
+            guard let self = self else { return }
+            DebugLog.shared.add(String(format: "EOS DESC %@ 0x%04X -> %@", name, code, PTPCode.describe(result)))
+            if index + 1 < properties.count {
+                self.requestExtendedEOSProperty(properties, index: index + 1)
+            } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                    self.pollEvents()
+                    self.delegate?.cameraStatus("EOS scan complete — available controls are in Settings")
+                }
             }
         }
     }
@@ -218,6 +249,7 @@ final class USBCamera: Camera {
         criticalInFlight = false
         nextFrameScheduled = false
         eventPollPending = false
+        extendedEOSDiscoveryRequested = false
         delegate?.cameraRecording(false)
         didStop = false
         CanonMovieRegistry.shared.onBindingChanged = { [weak self] in
@@ -273,6 +305,48 @@ final class USBCamera: Camera {
         }
     }
 
+    func discoverExtendedEOSSettings() {
+        guard running else {
+            delegate?.cameraStatus("Connect the R8 over USB or PTP/IP before scanning EOS controls")
+            return
+        }
+        guard !extendedEOSDiscoveryRequested else {
+            delegate?.cameraStatus("EOS control scan already requested for this connection")
+            return
+        }
+        extendedEOSDiscoveryRequested = true
+        let properties: [(String, UInt32)] = [
+            ("Exposure Compensation", 0xD104),
+            ("White Balance Shift A", 0xD10B), ("White Balance Shift B", 0xD10C),
+            ("Color Space", 0xD10F), ("Auto Power Off", 0xD114),
+            ("Image Format", 0xD120), ("AF Method", 0xD13C),
+            ("Aspect Ratio", 0xD194), ("High ISO Noise Reduction", 0xD178),
+            ("Movie Servo AF", 0xD179), ("Auto Lighting Optimization", 0xD1C1),
+            ("Continuous AF", 0xD1C9), ("Auto Exposure Bracketing", 0xD1D9)
+        ]
+        DebugLog.shared.add("EOS R8 descriptor scan: \(properties.count) read-only requests")
+        requestExtendedEOSProperty(properties, index: 0)
+    }
+
+    private var extendedEOSDiscoveryRequested = false
+
+    private func requestExtendedEOSProperty(_ properties: [(String, UInt32)], index: Int) {
+        guard running, properties.indices.contains(index) else { return }
+        let (name, code) = properties[index]
+        send(0x9127, [code], retries: 2) { [weak self] _, result in
+            guard let self = self else { return }
+            DebugLog.shared.add(String(format: "EOS DESC %@ 0x%04X -> %@", name, code, PTPCode.describe(result)))
+            if index + 1 < properties.count {
+                self.requestExtendedEOSProperty(properties, index: index + 1)
+            } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                    self.pollEvents()
+                    self.delegate?.cameraStatus("EOS scan complete — available controls are in Settings")
+                }
+            }
+        }
+    }
+
     private func resetState() {
         running = false
         liveViewPaused = false
@@ -287,7 +361,6 @@ final class USBCamera: Camera {
         latestWrite.removeAll()
         lastRecordingState = false
         testing = false
-        USBCamera.fastLiveView = false
     }
 
     func pauseLiveView() { liveViewPaused = true }
@@ -654,21 +727,21 @@ final class USBCamera: Camera {
                             delegate?.cameraTelemetry(telemetry)
                             DebugLog.shared.add("\(link) battery (0xD111) raw=\(value) -> \(txt)")
                         }
-                    } else if prop >= 0xD1B0 && prop <= 0xD1FF && prop != recordProp && prop != outputDeviceProp {
+                    } else if prop >= 0xD100 && prop <= 0xD1FF && prop != recordProp && prop != outputDeviceProp {
                         CanonMovieRegistry.shared.recordValue(propID: prop, value: value)
                     }
                     for (s, p) in props where p == prop { current[s] = value; changed.insert(s) }
                 } else if type == 0xC18A, size >= 20 {
                     let count = Int(d.le32(offset + 16))
                     if count == 0 {
-                        if prop >= 0xD1B0 && prop <= 0xD1FF && prop != recordProp && prop != outputDeviceProp {
+                        if prop >= 0xD100 && prop <= 0xD1FF && prop != recordProp && prop != outputDeviceProp {
                             CanonMovieRegistry.shared.recordList(propID: prop, values: [])
                         }
                         for (s, p) in props where p == prop { available[s] = []; changed.insert(s) }
                     } else if count > 0, count < 512, 20 + count * 4 <= size {
                         let values = (0..<count).map { d.le32(offset + 20 + $0 * 4) }
                         if prop == captureTargetProp { captureTargetAvailable = values }
-                        if prop >= 0xD1B0 && prop <= 0xD1FF && prop != recordProp && prop != outputDeviceProp {
+                        if prop >= 0xD100 && prop <= 0xD1FF && prop != recordProp && prop != outputDeviceProp {
                             CanonMovieRegistry.shared.recordList(propID: prop, values: values)
                         }
                         for (s, p) in props where p == prop { available[s] = values; changed.insert(s) }
@@ -992,6 +1065,42 @@ enum CanonValues {
                 0x85: "Faithful", 0x86: "Monochrome", 0x87: "Auto", 0x88: "Fine Detail"
             ]
             return p[v] ?? String(format: "PS-%X", v)
+        case .colorSpace:
+            switch v { case 0: return "sRGB"; case 1: return "Adobe RGB"; default: return "Color \(v)" }
+        case .wbAdjustA, .wbAdjustB:
+            return String(format: "%+d", Int(v) - 9)
+        case .autoPowerOff:
+            let options = ["15 min", "30 min", "1 min", "3 min", "5 min", "10 min", "30 min", "Off", "Auto"]
+            return options.indices.contains(Int(v)) ? options[Int(v)] : "Power \(v)"
+        case .imageFormat:
+            let formats = [
+                "Large Fine JPEG", "Large Normal JPEG", "Medium Fine JPEG", "Medium Normal JPEG",
+                "Small Fine JPEG", "Small Normal JPEG", "Smaller JPEG", "cRAW + Large Fine JPEG",
+                "cRAW + Large Normal JPEG", "RAW + Large Fine JPEG", "RAW + Large Normal JPEG",
+                "cRAW + Medium Fine JPEG", "cRAW + Medium Normal JPEG", "RAW + Medium Fine JPEG",
+                "RAW + Medium Normal JPEG", "cRAW + Small Fine JPEG", "cRAW + Small Normal JPEG",
+                "RAW + Small Fine JPEG", "RAW + Small Normal JPEG", "cRAW + Smaller JPEG",
+                "RAW + Smaller JPEG", "RAW", "cRAW"
+            ]
+            return formats.indices.contains(Int(v)) ? formats[Int(v)] : "Image \(v)"
+        case .afMethod:
+            let methods = ["Live Spot AF", "Live AF", "Single + Expand Cross", "Single + Expand Surround",
+                           "Flexible Zone 1", "Flexible Zone 2", "Flexible Zone 3", "Whole Area AF"]
+            return methods.indices.contains(Int(v)) ? methods[Int(v)] : "AF Area \(v)"
+        case .continuousAF, .movieServoAF:
+            return v == 0 ? "Off" : (v == 1 ? "On" : "Mode \(v)")
+        case .highISONR:
+            let levels = ["Off", "Low", "Normal", "High", "Multi-Shot"]
+            return levels.indices.contains(Int(v)) ? levels[Int(v)] : "NR \(v)"
+        case .autoLightingOptimization:
+            let levels = ["Standard", "Level 1", "Level 2", "Level 3"]
+            return levels.indices.contains(Int(v)) ? levels[Int(v)] : "ALO \(v)"
+        case .aspectRatio:
+            let ratios = ["3:2", "1:1", "4:3", "16:9", "1.6x"]
+            return ratios.indices.contains(Int(v)) ? ratios[Int(v)] : "Aspect \(v)"
+        case .aeb:
+            let levels = ["Off", "±1/3", "±2/3", "±1", "±1⅓", "±1⅔", "±2", "±2⅓", "±2⅔", "±3"]
+            return levels.indices.contains(Int(v)) ? levels[Int(v)] : "AEB \(v)"
         }
     }
 
@@ -1226,7 +1335,6 @@ extension USBCamera {
     private func runSteps(_ steps: [TestStep], then: @escaping () -> Void) {
         guard running, !lastRecordingState else {
             testing = false
-            USBCamera.fastLiveView = false
             DebugLog.shared.add("TEST aborted")
             return
         }
@@ -1270,6 +1378,7 @@ extension USBCamera {
             return []
         }
         let old = formatNow
+        let oldFastLiveView = USBCamera.fastLiveView
         var steps: [TestStep] = []
         for (i, entry) in formatList.enumerated() {
             let name = formatName(entry)
@@ -1287,7 +1396,7 @@ extension USBCamera {
         }
         steps.append(TestStep(3) { USBCamera.fastLiveView = true })
         steps += measureSteps { [weak self] in "60 Hz poll at \(self?.videoFormat ?? "")" }
-        steps.append(TestStep(1) { USBCamera.fastLiveView = false })
+        steps.append(TestStep(1) { USBCamera.fastLiveView = oldFastLiveView })
         steps.append(TestStep(3) { [weak self] in self?.writeFormat(old) })
 
         let other: VideoSystem = currentSystem == .pal ? .ntsc : .pal

@@ -374,7 +374,7 @@ final class CanonMovieRegistry {
         ]
         let list = snapshot()
         if list.isEmpty {
-            lines.append("No 0xD1B0-0xD1FF video properties captured yet. Connect via USB/PTP-IP in Movie mode.")
+            lines.append("No Canon EOS D100-D1FF properties captured yet. Connect by USB/PTP-IP and run the EOS descriptor scan.")
         } else {
             for r in list {
                 let cur = r.currentValue.map { String(format: "0x%X (%u)", $0, $0) } ?? "--"
@@ -668,7 +668,7 @@ final class PropInspectorViewController: UITableViewController {
 
     init() {
         if #available(iOS 13.0, *) { super.init(style: .insetGrouped) } else { super.init(style: .grouped) }
-        title = "IS / 4K / FPS Auto-Map"
+        title = "Canon EOS Property Inspector"
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -714,12 +714,12 @@ final class PropInspectorViewController: UITableViewController {
     override func numberOfSections(in tableView: UITableView) -> Int { return 2 }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        return section == 0 ? "Active Bindings" : "Captured 0xD1B0–0xD1FF Properties (\(records.count))"
+        return section == 0 ? "Active Bindings" : "Captured Canon EOS D100–D1FF Properties (\(records.count))"
     }
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         if section == 0 {
-            return "Switch the R8 to Movie mode, then toggle Digital IS or Movie Rec Size on the camera screen. The changed opcode highlights below — tap it to bind permanently."
+            return "Run Discover More Canon EOS Controls in Settings to request descriptors. Bind only a property you have identified on the R8."
         }
         return nil
     }
@@ -751,7 +751,7 @@ final class PropInspectorViewController: UITableViewController {
                 let p = CanonMovieRegistry.shared.boundProp(for: .framerate)
                 let tag = CanonMovieRegistry.shared.isExplicitlyBound(.framerate) ? "custom" : "default"
                 cell.textLabel?.text = "Movie Size (4K / FHD / FPS)"
-                cell.detailTextLabel?.text = p.map { String(format: "Bound to 0x%04X (%@)", $0, tag) } ?? "Unbound"
+                cell.detailTextLabel?.text = "Driven by the observed 0xD20D format list"
             default:
                 cell.textLabel?.text = "Reset Bindings & Labels"
                 cell.textLabel?.textColor = R8Theme.tallyRed
@@ -800,14 +800,12 @@ final class PropInspectorViewController: UITableViewController {
             message: r.currentValue.map { String(format: "Current: 0x%X (%u) • %d options", $0, $0, r.availableValues.count) },
             preferredStyle: .actionSheet
         )
-        sheet.addAction(UIAlertAction(title: "Bind to Movie Digital IS (IS)", style: .default) { [weak self] _ in
-            CanonMovieRegistry.shared.bind(.stabilization, to: r.propID)
-            self?.reload()
-        })
-        sheet.addAction(UIAlertAction(title: "Bind to Movie Size (4K / FHD / FPS)", style: .default) { [weak self] _ in
-            CanonMovieRegistry.shared.bind(.framerate, to: r.propID)
-            self?.reload()
-        })
+        if r.propID != 0xD11B && r.propID != 0xD1BC {
+            sheet.addAction(UIAlertAction(title: "Bind to Movie Digital IS (IS)", style: .default) { [weak self] _ in
+                CanonMovieRegistry.shared.bind(.stabilization, to: r.propID)
+                self?.reload()
+            })
+        }
         if let rawVal = r.currentValue {
             sheet.addAction(UIAlertAction(title: String(format: "Label 0x%X as custom FPS/4K…", rawVal), style: .default) { [weak self] _ in
                 self?.promptLabel(setting: .framerate, raw: rawVal)
