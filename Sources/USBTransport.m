@@ -49,7 +49,7 @@
     self.catalogReady = NO;
     ICCameraDevice *camera = self.camera;
     if (camera) {
-        [camera cancelDownload];
+        if ([camera respondsToSelector:@selector(cancelDownload)]) [camera cancelDownload];
         [camera requestCloseSession];
     }
     // Resolve pending app callbacks before detaching the device delegate.
@@ -217,7 +217,7 @@
 
 - (void)cancelDownload {
     dispatch_async(dispatch_get_main_queue(), ^{
-        if (self.camera) [self.camera cancelDownload];
+        if (self.camera && [self.camera respondsToSelector:@selector(cancelDownload)]) [self.camera cancelDownload];
     });
 }
 
