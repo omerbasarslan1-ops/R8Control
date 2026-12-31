@@ -2,7 +2,6 @@ import Foundation
 import UIKit
 
 /// Canon EOS PTP over USB with priority queueing, DeviceBusy (0x2019) backoff retries, and watchdog recovery.
-@available(iOS 15.2, *)
 final class USBCamera: Camera {
     weak var delegate: CameraDelegate?
     var onCardMediaUpdated: (() -> Void)?

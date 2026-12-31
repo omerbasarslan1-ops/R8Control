@@ -2,6 +2,7 @@ import AVFoundation
 import MobileCoreServices
 import Photos
 import UIKit
+import ImageIO
 #if canImport(UniformTypeIdentifiers)
 import UniformTypeIdentifiers
 #endif
@@ -737,8 +738,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         alert.addAction(UIAlertAction(title: "Connect", style: .default) { [weak self, weak alert] _ in
             let ip = (alert?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespaces)
             UserDefaults.standard.set(ip, forKey: "ptpip.ip")
-            if #available(iOS 15.2, *) { self?.use(USBCamera(transport: PTPIPTransport(host: ip))) }
-            else { self?.status.text = "PTP/IP needs iOS 15.2 or later" }
+            self?.use(USBCamera(transport: PTPIPTransport(host: ip)))
         })
         alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         present(alert, animated: true)
@@ -802,6 +802,9 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
 
     private var waitingFrame: Data?
     private var slowLoggedAt = Date.distantPast
+    /// Preview width, lowered automatically on devices that cannot draw a frame in time (e.g. iPad mini 2).
+    private var previewWidth = 960
+    private var lastFrameMs = 0.0
 
     func cameraFrame(_ jpeg: Data) {
         let now = CACurrentMediaTime()
@@ -813,18 +816,30 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         defer { isRenderingFrame = false }
 
         // Keep the newest frame that arrives while one is being drawn instead of dropping it.
-        if processing { waitingFrame = jpeg; return }
+        if processing {
+            if lastFrameMs < 25 { waitingFrame = jpeg }   // only fast devices catch up; slow ones skip
+            return
+        }
         processing = true
         let a = assists
         let isPad = UIDevice.current.userInterfaceIdiom == .pad
-        let width = a.needsPixels ? (isPad ? 640 : 720) : 960
+        let limit = previewWidth
+        let width = min(limit, a.needsPixels ? (isPad ? 640 : 720) : 960)
         let began = Date()
         work.async {
-            let source = UIImage(data: jpeg)?.cgImage
+            // Decode straight to the preview size: much cheaper than decoding full size and shrinking.
+            let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                            kCGImageSourceThumbnailMaxPixelSize: width,
+                                            kCGImageSourceShouldCacheImmediately: true]
+            let source = CGImageSourceCreateWithData(jpeg as CFData, nil)
+                .flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, options as CFDictionary) }
             let result = source.map { Imaging.process($0, a, maxWidth: width) }
             DispatchQueue.main.async {
                 self.processing = false
                 let ms = 1000 * Date().timeIntervalSince(began)
+                self.lastFrameMs = ms
+                if ms > 30 { self.previewWidth = max(360, self.previewWidth * 4 / 5) }
+                else if ms < 14 { self.previewWidth = min(960, self.previewWidth + 16) }
                 if ms > 33, Date().timeIntervalSince(self.slowLoggedAt) > 5 {
                     self.slowLoggedAt = Date()
                     DebugLog.shared.add(String(format: "LV phone processing %.0f ms per frame (over 33 ms)", ms))
@@ -1474,15 +1489,11 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     func switchToPTPIP(host: String) {
         DebugLog.shared.add("Auto-switching from CCAPI to PTP/IP on \(host):15740")
         camera?.disconnect()
-        if #available(iOS 15.2, *) {
-            let transport = PTPIPTransport(host: host)
+        let transport = PTPIPTransport(host: host)
             let usbCam = USBCamera(transport: transport)
             usbCam.delegate = self
             camera = usbCam
             usbCam.connect()
-        } else {
-            status.text = "PTP/IP requires iOS 15.2+"
-        }
     }
 
     private func isUSBOrPTPIPConnection() -> Bool {

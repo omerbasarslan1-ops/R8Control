@@ -3,7 +3,6 @@ import Network
 
 /// PTP/IP (TCP 15740) transport. It speaks the same interface as USBTransport, so USBCamera
 /// drives the camera over Wi-Fi with the same command queue. Card browsing stays USB-only.
-@available(iOS 15.2, *)
 final class PTPIPTransport: USBTransport {
     let host: String
     private var command: NWConnection?
