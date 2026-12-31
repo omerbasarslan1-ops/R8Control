@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.02 (build 59 changes; awaiting camera verification)
+- Added a single-in-flight guard for PTP event polling so a slow or unanswered GetEvent request cannot accumulate redundant polls during long standby sessions. This hardens the queue but does not establish the root cause of camera Err70.
+
 ## 1.02 (build 56 changes; awaiting camera verification)
 - Made the observed 0xD20D video-format list the source of truth for the quick FPS selector; quick selections now write the captured format entry instead of the separate experimental 0xD1xx mapping.
 - Wired the existing unified 4K / FHD / FPS / Movie Digital IS / 180° shutter sheet into the main action strip and Settings; removed duplicate Movie Size / Video Format rows.

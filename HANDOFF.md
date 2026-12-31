@@ -16,6 +16,10 @@ Update this file with every change; the build adds the build number and recent c
 - 0xD1C2: 1 movie, 0 stills. 0xD21A: 0 EFCS, 3 electronic (both match libgphoto2).
 - No property seen for the video system: only 0xD20D changed when it was switched on the camera.
 
+## Build 59 changes
+- PTP GetEvent polling is now limited to one in-flight request. The guard is cleared on completion, transport loss, disconnect, and reconnect to avoid building a queue of redundant idle polls.
+- This is a transport-queue stability improvement, not a proven fix for Canon Err70. A dedicated long-standby trace is still required.
+
 ## Build 56 changes
 - The main quick FPS selector now uses the observed 0xD20D format list and writes a selected captured entry. The separately auto-mapped 0xD1xx property is no longer treated as the authoritative active format when 0xD20D formats are present.
 - The unified 4K/FHD/FPS/Movie Digital IS/180° shutter sheet is now accessible from the main action strip and Settings.

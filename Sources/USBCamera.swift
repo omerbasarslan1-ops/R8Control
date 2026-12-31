@@ -206,6 +206,8 @@ final class USBCamera: Camera {
     private var sensorSize = CGSize(width: 6000, height: 4000)
     private var sensorSizeDetected = false
     private var lastEvent = Date.distantPast
+    /// Prevents slow or unanswered event requests from accumulating in the PTP queue.
+    private var eventPollPending = false
     private var lastKeepOn = Date()
     private var lastRecordingState = false
     private var loggedSegments = Set<UInt32>()
@@ -215,6 +217,7 @@ final class USBCamera: Camera {
         busyStreak = 0
         criticalInFlight = false
         nextFrameScheduled = false
+        eventPollPending = false
         delegate?.cameraRecording(false)
         didStop = false
         CanonMovieRegistry.shared.onBindingChanged = { [weak self] in
@@ -244,6 +247,7 @@ final class USBCamera: Camera {
         running = false
         liveViewPaused = false
         criticalInFlight = false
+        eventPollPending = false
         watchdogWork?.cancel()
         watchdogWork = nil
         queue.removeAll()
@@ -274,6 +278,7 @@ final class USBCamera: Camera {
         liveViewPaused = false
         criticalInFlight = false
         nextFrameScheduled = false
+        eventPollPending = false
         busy = false
         busyStreak = 0
         watchdogWork?.cancel()
@@ -545,8 +550,14 @@ final class USBCamera: Camera {
     }
 
     private func pollEvents() {
+        guard running, !eventPollPending else { return }
+        eventPollPending = true
         lastEvent = Date()
-        send(Op.getEvent) { [weak self] data, _ in self?.parseEvents(data) }
+        send(Op.getEvent) { [weak self] data, _ in
+            guard let self = self else { return }
+            self.eventPollPending = false
+            if !data.isEmpty { self.parseEvents(data) }
+        }
     }
 
     private func parseEvents(_ d: Data) {
