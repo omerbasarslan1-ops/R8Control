@@ -1,7 +1,7 @@
 import Photos
 import UIKit
 
-final class CardBrowserViewController: UIViewController, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
+final class CardBrowserViewController: UIViewController, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout, UIDocumentPickerDelegate {
     private let camera: Camera
     private var allItems: [CardMediaItem] = []
     private var filteredItems: [CardMediaItem] = []
@@ -13,8 +13,14 @@ final class CardBrowserViewController: UIViewController, UICollectionViewDataSou
     private var batchURLs: [URL] = []
     private var batchErrors: [String] = []
     private var batchIndex = 0
+    private var batchTotalBytes: Int64 = 1
+    private var batchCompletedBytes: Int64 = 0
     private var batchActive = false
     private var batchStopRequested = false
+    private var pausedLiveViewForBrowser = false
+
+    /// Supplied by the live monitor so browsing does not stop the feed during recording.
+    var isRecordingProvider: (() -> Bool)?
 
     private let header = UIView()
     private let titleLabel = UILabel()
@@ -59,8 +65,9 @@ final class CardBrowserViewController: UIViewController, UICollectionViewDataSou
             guard let self = self else { return }
             if self.batchActive {
                 self.batchStopRequested = true
-                self.messageLabel.text = "Will stop after the current file finishes."
-                self.downloadButton.setTitle("STOPPING…", for: .normal)
+                self.messageLabel.text = "Cancelling the active file transfer…"
+                self.downloadButton.setTitle("CANCELLING…", for: .normal)
+                self.camera.cancelCardMediaDownload()
                 return
             }
             self.dismiss(animated: true) { self.onDismiss?() }
@@ -114,7 +121,11 @@ final class CardBrowserViewController: UIViewController, UICollectionViewDataSou
          progressBar, messageLabel, spinner, collection].forEach { view.addSubview($0) }
 
         DebugLog.shared.add("CARD browser opened")
-        camera.pauseLiveView()
+        pausedLiveViewForBrowser = !(isRecordingProvider?() ?? false)
+        if pausedLiveViewForBrowser { camera.pauseLiveView() }
+        if isRecordingProvider?() == true {
+            messageLabel.text = "Recording continues · existing card files can be exported"
+        }
         camera.onCardMediaUpdated = { [weak self] in
             DispatchQueue.main.async {
                 guard let self = self, self.isViewLoaded, self.view.window != nil, self.presentedViewController == nil else { return }
@@ -130,7 +141,8 @@ final class CardBrowserViewController: UIViewController, UICollectionViewDataSou
         super.viewDidDisappear(animated)
         if isBeingDismissed {
             camera.onCardMediaUpdated = nil
-            camera.resumeLiveView()
+            camera.setCardTransferActive(false)
+            if pausedLiveViewForBrowser { camera.resumeLiveView() }
             onDismiss?()
         }
     }
@@ -269,7 +281,7 @@ final class CardBrowserViewController: UIViewController, UICollectionViewDataSou
         downloadButton.isHidden = !selectionMode
         selectionLabel.isHidden = !selectionMode
         selectionLabel.text = "\(selectedIDs.count) selected"
-        downloadButton.setTitle("DOWNLOAD \(selectedIDs.count)", for: .normal)
+        downloadButton.setTitle("EXPORT \(selectedIDs.count)", for: .normal)
         downloadButton.isEnabled = !selectedIDs.isEmpty && !batchActive
         selectButton.isEnabled = !batchActive
     }
@@ -277,26 +289,63 @@ final class CardBrowserViewController: UIViewController, UICollectionViewDataSou
     private func downloadSelectionOrStop() {
         if batchActive {
             batchStopRequested = true
-            downloadButton.setTitle("STOPPING…", for: .normal)
+            downloadButton.setTitle("CANCELLING…", for: .normal)
             messageLabel.isHidden = false
-            messageLabel.text = "Stopping after the current file. ImageCaptureCore does not expose cancellation for an active transfer."
+            messageLabel.text = "Cancelling the active USB transfer…"
+            camera.cancelCardMediaDownload()
             return
         }
         let selected = allItems.filter { selectedIDs.contains($0.id) }
         guard !selected.isEmpty else { return }
+
+        if isRecordingProvider?() == true {
+            let warning = UIAlertController(
+                title: "Export while recording?",
+                message: "The R8 is recording. Only files already finalized on the card are safe to export; the active clip may not appear until recording stops. File export shares the USB/PTP connection, so the live monitor will slow to about 8 fps during transfer. Continue with the selected files?",
+                preferredStyle: .alert
+            )
+            warning.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+            warning.addAction(UIAlertAction(title: "Export", style: .default) { [weak self] _ in
+                self?.startBatchDownload(selected)
+            })
+            present(warning, animated: true)
+        } else {
+            startBatchDownload(selected)
+        }
+    }
+
+    private func startBatchDownload(_ selected: [CardMediaItem]) {
+        guard !selected.isEmpty, !batchActive else { return }
         batchItems = selected
         batchURLs.removeAll()
         batchErrors.removeAll()
         batchIndex = 0
+        batchTotalBytes = max(1, selected.reduce(Int64(0)) { $0 + max(1, $1.sizeBytes) })
+        batchCompletedBytes = 0
         batchStopRequested = false
         batchActive = true
         collection.isUserInteractionEnabled = false
         progressBar.isHidden = false
         progressBar.progress = 0
         downloadButton.isEnabled = true
-        downloadButton.setTitle("STOP AFTER FILE", for: .normal)
+        downloadButton.setTitle("CANCEL EXPORT", for: .normal)
         selectButton.isEnabled = false
+        camera.setCardTransferActive(true)
+        if isRecordingProvider?() == true {
+            messageLabel.text = "Recording continues · USB export running · live view reduced"
+        }
         downloadNextItem()
+    }
+
+    private func updateBatchProgress(for item: CardMediaItem, fraction: Double) {
+        let safeFraction = max(0, min(1, fraction))
+        let itemBytes = max(1, item.sizeBytes)
+        let currentBytes = batchCompletedBytes + Int64(Double(itemBytes) * safeFraction)
+        let ratio = min(1.0, Double(currentBytes) / Double(batchTotalBytes))
+        progressBar.progress = Float(ratio)
+        let percent = Int((ratio * 100).rounded())
+        messageLabel.isHidden = false
+        messageLabel.text = "Exporting \(batchIndex + 1)/\(batchItems.count) · \(percent)%\n\(item.name)"
     }
 
     private func downloadNextItem() {
@@ -306,47 +355,65 @@ final class CardBrowserViewController: UIViewController, UICollectionViewDataSou
             return
         }
         let item = batchItems[batchIndex]
-        messageLabel.isHidden = false
-        messageLabel.text = "Downloading \(batchIndex + 1) of \(batchItems.count)\n\(item.name)"
-        progressBar.progress = Float(batchIndex) / Float(max(1, batchItems.count))
-        camera.downloadCardMedia(item, progress: { _ in }) { [weak self] url, error in
+        updateBatchProgress(for: item, fraction: 0)
+        camera.downloadCardMedia(item, progress: { [weak self] fraction in
+            DispatchQueue.main.async {
+                guard let self = self, self.batchActive else { return }
+                self.updateBatchProgress(for: item, fraction: fraction)
+            }
+        }) { [weak self] url, error in
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 if let url = url { self.batchURLs.append(url) }
-                else { self.batchErrors.append("\(item.name): \(error ?? "Download failed")") }
+                else { self.batchErrors.append("\(item.name): \(error ?? "Download failed or cancelled")") }
+                self.batchCompletedBytes += max(1, item.sizeBytes)
                 self.batchIndex += 1
-                self.progressBar.progress = Float(self.batchIndex) / Float(max(1, self.batchItems.count))
-                self.downloadNextItem()
+                if self.batchStopRequested || self.batchIndex >= self.batchItems.count {
+                    self.finishBatchDownload()
+                } else {
+                    self.downloadNextItem()
+                }
             }
         }
     }
 
     private func finishBatchDownload() {
+        camera.setCardTransferActive(false)
         batchActive = false
         collection.isUserInteractionEnabled = true
         selectButton.isEnabled = true
         downloadButton.isEnabled = !selectedIDs.isEmpty
-        downloadButton.setTitle("DOWNLOAD \(selectedIDs.count)", for: .normal)
+        downloadButton.setTitle("EXPORT \(selectedIDs.count)", for: .normal)
         let total = batchItems.count
         let completed = batchURLs.count
-        let suffix = batchStopRequested ? "stopped after current file" : "complete"
+        let suffix = batchStopRequested ? "cancelled" : "complete"
         messageLabel.isHidden = false
-        messageLabel.text = "Batch \(suffix): \(completed)/\(total) files downloaded."
-        progressBar.progress = Float(batchIndex) / Float(max(1, total))
-        DebugLog.shared.add("CARD batch download \(completed)/\(total), errors=\(batchErrors.count), stopped=\(batchStopRequested)")
+        messageLabel.text = "USB export \(suffix): \(completed)/\(total) files downloaded."
+        progressBar.progress = Float(min(1.0, Double(batchCompletedBytes) / Double(batchTotalBytes)))
+        DebugLog.shared.add("CARD USB export \(completed)/\(total), errors=\(batchErrors.count), stopped=\(batchStopRequested)")
 
         guard view.window != nil else { return }
         if !batchURLs.isEmpty {
-            let activity = UIActivityViewController(activityItems: batchURLs, applicationActivities: nil)
-            activity.popoverPresentationController?.sourceView = downloadButton
-            activity.popoverPresentationController?.sourceRect = downloadButton.bounds
-            present(activity, animated: true)
+            if #available(iOS 14.0, *) {
+                let picker = UIDocumentPickerViewController(forExporting: batchURLs, asCopy: true)
+                picker.delegate = self
+                present(picker, animated: true)
+            } else {
+                let activity = UIActivityViewController(activityItems: batchURLs, applicationActivities: nil)
+                activity.popoverPresentationController?.sourceView = downloadButton
+                activity.popoverPresentationController?.sourceRect = downloadButton.bounds
+                present(activity, animated: true)
+            }
         } else if !batchErrors.isEmpty {
-            showAlert("Batch Download", batchErrors.prefix(4).joined(separator: "\n"))
+            showAlert("USB Export", batchErrors.prefix(4).joined(separator: "\n"))
         } else {
-            showAlert("Batch Download", "No files were downloaded.")
+            showAlert("USB Export", "No files were exported.")
         }
         updateSelectionControls()
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        messageLabel.text = "Exported \(urls.count) item(s) to Files."
     }
 
     private func showAlert(_ title: String, _ message: String) {
