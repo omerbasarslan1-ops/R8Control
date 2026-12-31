@@ -7,6 +7,7 @@
 @property (nonatomic, strong) NSMutableDictionary<NSString *, ICCameraFile *> *filesById;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, void (^)(UIImage * _Nullable)> *thumbCallbacks;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, void (^)(NSURL * _Nullable, NSError * _Nullable)> *downloadCallbacks;
+@property (nonatomic, strong) NSMutableDictionary<NSString *, void (^)(double)> *downloadProgressCallbacks;
 @property (nonatomic, assign, readwrite) BOOL catalogReady;
 @property (nonatomic, assign) BOOL notifyPending;
 @property (nonatomic, assign) NSInteger activeThumbs;
@@ -20,6 +21,7 @@
         _filesById = [NSMutableDictionary dictionary];
         _thumbCallbacks = [NSMutableDictionary dictionary];
         _downloadCallbacks = [NSMutableDictionary dictionary];
+        _downloadProgressCallbacks = [NSMutableDictionary dictionary];
         _catalogReady = NO;
     }
     return self;
@@ -55,6 +57,7 @@
     [self.thumbCallbacks removeAllObjects];
     self.activeThumbs = 0;
     [self.downloadCallbacks removeAllObjects];
+    [self.downloadProgressCallbacks removeAllObjects];
 }
 
 - (void)dealloc {
@@ -178,7 +181,8 @@
 
 - (void)downloadFileForIdentifier:(NSString *)identifier
                            toURL:(NSURL *)destinationURL
-                      completion:(void (^)(NSURL * _Nullable, NSError * _Nullable))completion {
+                         progress:(void (^)(double))progress
+                       completion:(void (^)(NSURL * _Nullable, NSError * _Nullable))completion {
     ICCameraFile *file = self.filesById[identifier];
     if (!file || !self.camera) {
         NSError *err = [NSError errorWithDomain:@"usb" code:2 userInfo:@{NSLocalizedDescriptionKey: @"File not found on camera card"}];
@@ -189,6 +193,7 @@
     NSString *filename = [destinationURL lastPathComponent];
     NSString *key = [self identifierForFile:file];
     self.downloadCallbacks[key] = completion;
+    if (progress) self.downloadProgressCallbacks[key] = [progress copy];
     NSDictionary<ICDownloadOption, id> *opts = @{
         ICDownloadsDirectoryURL: folderURL,
         ICSaveAsFilename: filename,
@@ -198,11 +203,35 @@
                didDownloadSelector:@selector(didDownloadFile:error:options:contextInfo:) contextInfo:nil];
 }
 
+- (void)cancelDownload {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (self.camera) [self.camera cancelDownload];
+    });
+}
+
+- (void)cameraDevice:(ICCameraDevice *)camera
+didReceiveDownloadProgressForFile:(ICCameraFile *)file
+     downloadedBytes:(off_t)downloadedBytes
+           maxBytes:(off_t)maxBytes {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSString *key = [self identifierForFile:file];
+        void (^progress)(double) = self.downloadProgressCallbacks[key];
+        if (!progress) return;
+        if (maxBytes <= 0) {
+            progress(0.0);
+            return;
+        }
+        double fraction = (double)downloadedBytes / (double)maxBytes;
+        progress(MIN(1.0, MAX(0.0, fraction)));
+    });
+}
+
 - (void)didDownloadFile:(ICCameraFile *)file error:(NSError *)error options:(NSDictionary *)options contextInfo:(void *)contextInfo {
     dispatch_async(dispatch_get_main_queue(), ^{
         NSString *key = [self identifierForFile:file];
         void (^cb)(NSURL * _Nullable, NSError * _Nullable) = self.downloadCallbacks[key];
         [self.downloadCallbacks removeObjectForKey:key];
+        [self.downloadProgressCallbacks removeObjectForKey:key];
         if (!cb) return;
         if (error) {
             cb(nil, error);
@@ -251,6 +280,7 @@
         NSError *unplugErr = [NSError errorWithDomain:@"usb" code:3 userInfo:@{NSLocalizedDescriptionKey: @"Camera unplugged"}];
         NSArray *pendingDownloads = [self.downloadCallbacks allValues];
         [self.downloadCallbacks removeAllObjects];
+        [self.downloadProgressCallbacks removeAllObjects];
         for (void (^cb)(NSURL * _Nullable, NSError * _Nullable) in pendingDownloads) {
             cb(nil, unplugErr);
         }
