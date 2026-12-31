@@ -41,6 +41,9 @@ final class CardBrowserViewController: UIViewController, UICollectionViewDataSou
         titleLabel.font = UIFont.systemFont(ofSize: 15, weight: .bold)
         titleLabel.textColor = R8Theme.textPrimary
 
+        closeButton.accessibilityLabel = "Close card browser"
+        refreshButton.accessibilityLabel = "Refresh card media"
+        segment.accessibilityLabel = "Filter media type"
         closeButton.onTap = { [weak self] in
             self?.dismiss(animated: true) { self?.onDismiss?() }
         }

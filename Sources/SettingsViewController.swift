@@ -117,7 +117,9 @@ final class SettingsViewController: UITableViewController, UISearchBarDelegate {
         let row = sections[indexPath.section].rows[indexPath.row]
         let cell = UITableViewCell(style: .value1, reuseIdentifier: nil)
         cell.backgroundColor = R8Theme.surface
-        let text = NSMutableAttributedString(string: row.title, attributes: [
+        let isPinnedRow = sections[indexPath.section].title == "Quick Access"
+        let displayTitle = isPinnedRow ? "★ " + row.title : row.title
+        let text = NSMutableAttributedString(string: displayTitle, attributes: [
             .font: UIFont.systemFont(ofSize: 16, weight: .semibold), .foregroundColor: UIColor.white])
         if let note = row.locked ?? (SettingsViewController.showHints ? row.hint : nil) {
             text.append(NSAttributedString(string: "\n" + note, attributes: [
@@ -128,13 +130,8 @@ final class SettingsViewController: UITableViewController, UISearchBarDelegate {
         // Current value as an amber pill; grey with a lock when it cannot be changed here.
         let pill = UILabel()
         pill.text = row.locked == nil ? row.value : "🔒 " + row.value
-        pill.font = UIFont.monospacedDigitSystemFont(ofSize: 14, weight: .semibold)
-        pill.textAlignment = .center
-        pill.textColor = row.locked == nil ? amber : .gray
-        pill.backgroundColor = (row.locked == nil ? amber : UIColor.gray).withAlphaComponent(0.14)
-        pill.frame = CGRect(x: 0, y: 0, width: min(168, max(36, ceil(pill.intrinsicContentSize.width) + 20)), height: 28)
-        pill.layer.cornerRadius = 14
-        pill.clipsToBounds = true
+        R8Theme.stylePill(pill, active: row.locked == nil)
+        pill.frame = CGRect(x: 0, y: 0, width: min(168, max(36, ceil(pill.intrinsicContentSize.width) + 22)), height: 28)
         cell.accessoryView = pill
         cell.selectionStyle = row.locked == nil ? .default : .none
         return cell

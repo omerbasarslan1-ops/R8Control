@@ -41,4 +41,21 @@ enum R8Theme {
             .font: UIFont.systemFont(ofSize: 12, weight: .bold)
         ], for: .selected)
     }
+
+    static func stylePill(_ label: UILabel, active: Bool) {
+        label.font = mono(13, weight: .semibold)
+        label.textAlignment = .center
+        label.textColor = active ? amber : .gray
+        label.backgroundColor = (active ? amber : UIColor.gray).withAlphaComponent(0.14)
+        label.layer.cornerRadius = 14
+        label.layer.borderWidth = 1.0 / UIScreen.main.scale
+        label.layer.borderColor = (active ? amber : UIColor.gray).withAlphaComponent(0.28).cgColor
+        label.clipsToBounds = true
+    }
+
+    static func makeDivider() -> UIView {
+        let v = UIView()
+        v.backgroundColor = border
+        return v
+    }
 }
