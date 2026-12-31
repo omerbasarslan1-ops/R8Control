@@ -5,8 +5,9 @@ Rules: Swift 5 + Obj-C, xcodegen, iOS 12 target. Never guess PTP codes. Never wr
 Update this file with every change; the build adds the build number and recent commits, and attaches it to the release.
 
 ## Where we are
-- Version 1.01. Set the version in VERSION and Support/Info.plist. Add each release to CHANGELOG.md.
-- Nothing in 1.01 has run on a camera or been compiled outside CI yet.
+- Version 1.02. Set the version in VERSION and Support/Info.plist. Add each release to CHANGELOG.md.
+- Fixed libgphoto2-verified PTP decoding in `USBCamera.swift` (`0xD102`–`0xD110`) and removed the unnecessary iOS 15.2 gate on `ModeSwitching` / `isUSBOrPTPIPConnection()` so iOS 12 PTP/IP connections retain full controls.
+- Nothing in 1.01–1.02 has run on a camera or been compiled outside CI yet.
 - Do not throttle or drop frames in `cameraFrame`.
 
 ## Findings from the build 50 log

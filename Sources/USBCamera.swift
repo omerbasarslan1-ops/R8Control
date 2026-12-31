@@ -89,8 +89,19 @@ final class USBCamera: Camera {
     private var modeValues: [UInt32] = []
     private var seenRecords: [String: String] = [:]
     private var modeValue: UInt32?
-    private static let modeNames: [UInt32: String] = [0: "P", 1: "Tv", 2: "Av", 3: "Manual", 4: "Bulb", 7: "Custom",
-                                                      9: "Auto+", 0x10: "C2", 0x11: "C3", 0x14: "Movie", 0x16: "Auto"]
+    private static let modeNames: [UInt32: String] = [
+        0x00: "P", 0x01: "Tv", 0x02: "Av", 0x03: "Manual", 0x04: "Bulb",
+        0x05: "A-DEP", 0x06: "DEP", 0x07: "Custom", 0x08: "Lock", 0x09: "Auto+",
+        0x0A: "Night Portrait", 0x0B: "Sports", 0x0C: "Portrait", 0x0D: "Landscape",
+        0x0E: "Close-up", 0x0F: "Flash Off", 0x10: "C2", 0x11: "C3",
+        0x13: "Creative Auto", 0x14: "Movie", 0x16: "Auto", 0x17: "Handheld Night",
+        0x18: "HDR Backlight", 0x19: "SCN", 0x1B: "Food", 0x1E: "Grainy B/W",
+        0x1F: "Soft Focus", 0x20: "Toy Camera", 0x21: "Fish-eye", 0x22: "Water Painting",
+        0x23: "Miniature", 0x24: "HDR Art Std", 0x25: "HDR Art Vivid",
+        0x26: "HDR Art Bold", 0x27: "HDR Art Emboss", 0x2D: "Panning",
+        0x31: "HDR", 0x32: "Self Portrait", 0x33: "Hybrid Auto", 0x34: "Smooth Skin",
+        0x37: "Fv"
+    ]
     func modeName(_ v: UInt32) -> String { return USBCamera.name(mode: v) }
     static func name(mode v: UInt32) -> String { return modeNames[v] ?? String(format: "Mode 0x%X", v) }
     var shootingMode: String? { return modeValue.map { USBCamera.name(mode: $0) } }
@@ -848,11 +859,35 @@ enum CanonValues {
         switch s {
         case .iso:
             if v == 0 { return "Auto" }
-            return "\(nice(100 * pow(2, (Double(v) - 72) / 8), [100,125,160,200,250,320,400,500,640,800,1000,1250,1600,2000,2500,3200,4000,5000,6400,8000,10000,12800,16000,20000,25600,32000,40000,51200,64000,80000,102400]))"
+            if v == 0xFFFF { return "Default" }
+            return "\(nice(100 * pow(2, (Double(v) - 72) / 8), [6,12,25,50,64,80,100,125,160,200,250,320,400,500,640,800,1000,1250,1600,2000,2500,3200,4000,5000,6400,8000,10000,12800,16000,20000,25600,32000,40000,51200,64000,80000,102400,204800,409600]))"
         case .shutter:
+            let table: [UInt32: String] = [
+                0x00: "Auto", 0x04: "Bulb", 0x0C: "Bulb",
+                0x10: "30\"", 0x13: "25\"", 0x14: "20.3\"", 0x15: "20\"",
+                0x18: "15\"", 0x1B: "13\"", 0x1C: "10\"", 0x1D: "10.3\"",
+                0x20: "8\"", 0x23: "6.3\"", 0x24: "6\"", 0x25: "5\"",
+                0x28: "4\"", 0x2B: "3.2\"", 0x2C: "3\"", 0x2D: "2.5\"",
+                0x30: "2\"", 0x33: "1.6\"", 0x34: "1.5\"", 0x35: "1.3\"",
+                0x38: "1\"", 0x3B: "0.8\"", 0x3C: "0.7\"", 0x3D: "0.6\"",
+                0x40: "0.5\"", 0x43: "0.4\"", 0x44: "0.3\"", 0x45: "0.3\"",
+                0x48: "1/4", 0x4B: "1/5", 0x4C: "1/6", 0x4D: "1/6",
+                0x50: "1/8", 0x53: "1/10", 0x54: "1/10", 0x55: "1/13",
+                0x58: "1/15", 0x5B: "1/20", 0x5C: "1/20", 0x5D: "1/25",
+                0x60: "1/30", 0x63: "1/40", 0x64: "1/45", 0x65: "1/50",
+                0x68: "1/60", 0x6B: "1/80", 0x6C: "1/90", 0x6D: "1/100",
+                0x70: "1/125", 0x73: "1/160", 0x74: "1/180", 0x75: "1/200",
+                0x78: "1/250", 0x7B: "1/320", 0x7C: "1/350", 0x7D: "1/400",
+                0x80: "1/500", 0x83: "1/640", 0x84: "1/750", 0x85: "1/800",
+                0x88: "1/1000", 0x8B: "1/1250", 0x8C: "1/1500", 0x8D: "1/1600",
+                0x90: "1/2000", 0x93: "1/2500", 0x94: "1/3000", 0x95: "1/3200",
+                0x98: "1/4000", 0x9B: "1/5000", 0x9C: "1/6000", 0x9D: "1/6400",
+                0xA0: "1/8000", 0xA8: "1/16000"
+            ]
+            if let exact = table[v] { return exact }
             let seconds = pow(2, (56 - Double(v)) / 8)
             if seconds >= 0.3 { return String(format: "%g\"", (seconds * 10).rounded() / 10) }
-            return "1/\(nice(1 / seconds, [4,5,6,8,10,13,15,20,25,30,40,50,60,80,100,125,160,200,250,320,400,500,640,800,1000,1250,1600,2000,2500,3200,4000,5000,6400,8000,10000,12800,16000]))"
+            return "1/\(nice(1 / seconds, [4,5,6,8,10,13,15,20,25,30,40,45,50,60,80,90,100,125,160,180,200,250,320,350,400,500,640,750,800,1000,1250,1500,1600,2000,2500,3000,3200,4000,5000,6000,6400,8000,10000,12800,16000]))"
         case .aperture:
             let table: [UInt32: String] = [
                 0x00: "Auto",
@@ -870,8 +905,13 @@ enum CanonValues {
             let f = pow(2, (Double(v) - 8) / 16)
             return f < 10 ? String(format: "f/%.1f", f) : String(format: "f/%.0f", f)
         case .wb:
-            let names: [UInt32: String] = [0: "Auto", 1: "Daylight", 2: "Cloudy", 3: "Tungsten", 4: "Fluorescent",
-                                           5: "Flash", 6: "Custom", 8: "Shade", 9: "Kelvin", 23: "AWB White"]
+            let names: [UInt32: String] = [
+                0: "Auto", 1: "Daylight", 2: "Cloudy", 3: "Tungsten", 4: "Fluorescent",
+                5: "Flash", 6: "Custom", 8: "Shade", 9: "Kelvin",
+                10: "PC-1", 11: "PC-2", 12: "PC-3",
+                15: "Manual 2", 16: "Manual 3", 18: "Manual 4", 19: "Manual 5",
+                20: "PC-4", 21: "PC-5", 23: "AWB White"
+            ]
             return names[v] ?? "WB \(v)"
         case .kelvin:
             return "\(v)K"
@@ -892,17 +932,28 @@ enum CanonValues {
             let modes: [UInt32: String] = [0: "OFF", 1: "ON", 2: "ENH", 3: "HIGH"]
             return modes[v] ?? "IS-\(v)"
         case .driveMode:
-            let d: [UInt32: String] = [0: "Single", 1: "Cont", 4: "Low", 5: "High", 6: "High+", 0x10: "Self 10s", 0x11: "Self 2s"]
+            let d: [UInt32: String] = [
+                0x00: "Single", 0x01: "Cont", 0x02: "Video",
+                0x04: "High", 0x05: "Low", 0x06: "Silent 1", 0x07: "Cont Timer",
+                0x10: "Self 10s", 0x11: "Self 2s", 0x12: "High+",
+                0x13: "Silent S", 0x14: "Silent C", 0x15: "Silent H", 0x16: "Silent L"
+            ]
             return d[v] ?? "D-\(v)"
         case .meteringMode:
-            let m: [UInt32: String] = [1: "Spot", 3: "Eval", 4: "Partial", 5: "Center"]
+            let m: [UInt32: String] = [
+                0: "Center-wtd", 1: "Spot", 2: "Average", 3: "Eval",
+                4: "Partial", 5: "Center", 6: "Spot AF", 7: "Multi Spot"
+            ]
             return m[v] ?? "M-\(v)"
         case .afOperation:
-            let a: [UInt32: String] = [0: "One-Shot", 1: "AI Focus", 2: "AI Servo", 3: "MF"]
+            let a: [UInt32: String] = [0: "One-Shot", 1: "AI Servo", 2: "AI Focus", 3: "MF"]
             return a[v] ?? "AF-\(v)"
         case .pictureStyle:
-            let p: [UInt32: String] = [0x81: "Standard", 0x82: "Portrait", 0x83: "Landscape", 0x84: "Neutral",
-                                       0x85: "Faithful", 0x86: "Monochrome", 0x87: "Auto", 0x88: "Fine Detail"]
+            let p: [UInt32: String] = [
+                0x21: "User 1", 0x22: "User 2", 0x23: "User 3",
+                0x81: "Standard", 0x82: "Portrait", 0x83: "Landscape", 0x84: "Neutral",
+                0x85: "Faithful", 0x86: "Monochrome", 0x87: "Auto", 0x88: "Fine Detail"
+            ]
             return p[v] ?? String(format: "PS-%X", v)
         }
     }
@@ -946,7 +997,6 @@ protocol ModeSwitching: AnyObject {
     func runSelfTest()
 }
 
-@available(iOS 15.2, *)
 extension USBCamera: ModeSwitching {}
 
 extension USBCamera {

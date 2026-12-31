@@ -1518,8 +1518,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     }
 
     private func isUSBOrPTPIPConnection() -> Bool {
-        if #available(iOS 15.2, *) { return camera is USBCamera }
-        return false
+        return camera is USBCamera
     }
 
     func presentVideoFormatSheet() {
