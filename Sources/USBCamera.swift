@@ -102,46 +102,6 @@ final class USBCamera: Camera {
     // Descriptor reads are read-only; a setting becomes writable only after choices are returned.
     private var extendedEOSDiscoveryRequested = false
 
-    func discoverExtendedEOSSettings() {
-        guard running else {
-            delegate?.cameraStatus("Connect the R8 over USB or PTP/IP before scanning EOS controls")
-            return
-        }
-        guard !extendedEOSDiscoveryRequested else {
-            delegate?.cameraStatus("EOS control scan already requested for this connection")
-            return
-        }
-        extendedEOSDiscoveryRequested = true
-        let properties: [(String, UInt32)] = [
-            ("Exposure Compensation", 0xD104),
-            ("White Balance Shift A", 0xD10B), ("White Balance Shift B", 0xD10C),
-            ("Color Space", 0xD10F), ("Auto Power Off", 0xD114),
-            ("Image Format", 0xD120), ("AF Method", 0xD13C),
-            ("Aspect Ratio", 0xD194), ("High ISO Noise Reduction", 0xD178),
-            ("Movie Servo AF", 0xD179), ("Auto Lighting Optimization", 0xD1C1),
-            ("Continuous AF", 0xD1C9), ("Auto Exposure Bracketing", 0xD1D9)
-        ]
-        DebugLog.shared.add("EOS R8 descriptor scan: \(properties.count) read-only requests")
-        requestExtendedEOSProperty(properties, index: 0)
-    }
-
-    private func requestExtendedEOSProperty(_ properties: [(String, UInt32)], index: Int) {
-        guard running, properties.indices.contains(index) else { return }
-        let (name, code) = properties[index]
-        send(0x9127, [code], retries: 2) { [weak self] _, result in
-            guard let self = self else { return }
-            DebugLog.shared.add(String(format: "EOS DESC %@ 0x%04X -> %@", name, code, PTPCode.describe(result)))
-            if index + 1 < properties.count {
-                self.requestExtendedEOSProperty(properties, index: index + 1)
-            } else {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                    self.pollEvents()
-                    self.delegate?.cameraStatus("EOS scan complete — available controls are in Settings")
-                }
-            }
-        }
-    }
-
     // MARK: Shooting mode and movie switch (codes verified in libgphoto2)
     private var modeValues: [UInt32] = []
     private var seenRecords: [String: String] = [:]
@@ -327,8 +287,6 @@ final class USBCamera: Camera {
         DebugLog.shared.add("EOS R8 descriptor scan: \(properties.count) read-only requests")
         requestExtendedEOSProperty(properties, index: 0)
     }
-
-    private var extendedEOSDiscoveryRequested = false
 
     private func requestExtendedEOSProperty(_ properties: [(String, UInt32)], index: Int) {
         guard running, properties.indices.contains(index) else { return }

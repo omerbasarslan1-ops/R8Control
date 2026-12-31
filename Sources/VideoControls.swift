@@ -368,8 +368,9 @@ final class CanonMovieRegistry {
         let isBind = boundProp(for: .stabilization).map { String(format: "0x%04X", $0) } ?? "unbound"
         let fpsBind = boundProp(for: .framerate).map { String(format: "0x%04X", $0) } ?? "unbound"
         var lines: [String] = [
-            "R8Control Video Property Dump",
-            "Bindings: IS=\(isBind), FPS/4K=\(fpsBind)",
+            "R8Control Canon EOS Property Dump",
+            "Movie Format: observed 0xD20D payload",
+            "Movie Digital IS: \(isBind)",
             ""
         ]
         let list = snapshot()
@@ -748,8 +749,6 @@ final class PropInspectorViewController: UITableViewController {
                 cell.textLabel?.text = "Movie Digital IS (IS)"
                 cell.detailTextLabel?.text = p.map { String(format: "Bound to 0x%04X", $0) } ?? "Unbound — tap a changed property below"
             case 1:
-                let p = CanonMovieRegistry.shared.boundProp(for: .framerate)
-                let tag = CanonMovieRegistry.shared.isExplicitlyBound(.framerate) ? "custom" : "default"
                 cell.textLabel?.text = "Movie Size (4K / FHD / FPS)"
                 cell.detailTextLabel?.text = "Driven by the observed 0xD20D format list"
             default:
