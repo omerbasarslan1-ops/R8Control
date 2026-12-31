@@ -7,8 +7,29 @@ Update this file with every change; the build adds the build number and recent c
 ## Where we are
 - Version 1.02. Set the version in VERSION and Support/Info.plist. Add each release to CHANGELOG.md.
 - Fixed libgphoto2-verified PTP decoding in `USBCamera.swift` (`0xD102`–`0xD110`) and removed the unnecessary iOS 15.2 gate on `ModeSwitching` / `isUSBOrPTPIPConnection()` so iOS 12 PTP/IP connections retain full controls.
-- Nothing in 1.01–1.02 has run on a camera or been compiled outside CI yet.
+- Build 65 is a user-supplied R8/iPhone 13 test log. It verifies the pre-Build-66 camera paths listed below; the new source changes in this handoff still require CI and a fresh device test.
 - Do not throttle or drop frames in `cameraFrame`.
+
+## Build 65 findings (user-supplied R8 log)
+- The 12 NTSC 4K/FHD format entries passed the Self Test. The 4K/FHD 59.94p tests reached about 43–44 and 42 new frames/s respectively at a 60 Hz poll; 29.97p reached about 30 and 23.98p about 24. A 60 Hz poll is not a guarantee of 60 delivered frames/s.
+- Self Test passed ISO, shutter, iris, white balance, and shutter type. This corrects the earlier Build 55 iris-fail observation.
+- 0xD178 reported four options and changed between raw values 0 and 2 during the test. 0xD179 reported two options and changed 0/1; this supports exposing Movie Servo AF only when its camera options are available. 0xD13C had no reported option list in this log, so do not send an AF-area write based only on its current value.
+- Touch AF used 0x915B mode 3. The log showed the tap's normalized image coordinate (0.789, 0.558) being changed to (0.85, 0.65) before transmission by the previous calibration transform. The new code sends the normalized point produced by the displayed-image hit test directly; confirm alignment with a grid/target before relying on it.
+- The 13-request 0x9127 descriptor scan repeatedly received 0x2019 Camera Busy while live view was active. The new source pauses live-view scheduling during the scan, sends requests sequentially with a quiet gap and retries, then resumes the feed. Confirm that the next scan completes without a busy storm.
+- 0xD10F changed between 1 and 2. The Canon EOS/libgphoto2 mapping is 1=sRGB and 2=Adobe RGB. 0xD114's reported list values are durations in seconds (15, 30, 60, 180, 300, 600, 1800, 0); unknown raw values are deliberately displayed as raw rather than guessed.
+- Late in the session, the phone-side processing log reached 76 ms per frame. Camera/cable transfer was still around 14–16 ms at 30 fps, so processing/display cost on the phone is a separate performance limit to investigate.
+- PAL probe still failed. There is still no verified independent video-system property; do not invent a PAL/NTSC PTP write.
+
+## Build 66 source changes (awaiting CI and device verification)
+- HUD corner controls now use the root controller's safe-area insets explicitly and clamp their frames to the visible camera preview. REC/PHOTO and SET remain on the notch-side rail.
+- Touch AF no longer applies the unexplained extra coordinate offset seen in Build 65. Verify on a known target in portrait and both landscape orientations.
+- Extended EOS descriptor scanning pauses live-view scheduling and limits competing event/frame traffic, retries busy results, spaces descriptor requests, and restarts live view afterwards.
+- Added measured live-view FPS/new-frame FPS and camera+cable transfer milliseconds to camera telemetry and Settings.
+- Added configurable phone-scheduled interval capture (start delay, 2/5/10/30/60-second interval, 5/10/25/50/100/unlimited shots). This sends ordinary remote photo triggers; it does not configure the R8's internal interval timer.
+- Card Browser now supports multi-select and sequential batch downloads with per-file progress. Stop takes effect after the current ImageCaptureCore transfer because the existing bridge has no validated active-transfer cancellation API.
+- AF Operation stays available, and camera-reported AF Method / Continuous AF / Movie Servo AF choices are grouped under Focus & Zoom when options are actually returned. Phone Vision person tracking is explicitly labelled as phone-side tracking, not Canon Eye Detection.
+- Camera audio input controls, remote focus bracketing, and a remote Bulb hold timer remain unavailable until their actual R8 properties/operations can be safely confirmed. AEB remains conditional on returned descriptor choices.
+- Corrected Color Space labels to raw values 1=sRGB and 2=Adobe RGB; Auto Power Off labels now decode the seconds values returned by Build 65.
 
 ## Findings from the build 50 log
 - In movie mode, live view rate follows the recording rate: about 24 fps at 23.98p, 25 at 25p, 29.5 at 29.97p/59.94p (our 31 Hz poll caps it).
@@ -36,9 +57,12 @@ Update this file with every change; the build adds the build number and recent c
 - This is a source-level change only until a real R8/iPhone test confirms the UI and camera response.
 
 ## Known limits / next tests
-1. Re-test format switching from the main quick FPS picker, the unified sheet, and HUD; verify that the active format label follows the camera's 0xD20D event.
-2. Keep 60 Hz polling opt-in for now. Build 55 measured 0.0 new frames immediately after switching to 4K 59.94p; enabling faster polling by default before resolving that stall could make the camera appear frozen.
-3. PAL/NTSC switching still depends on capturing a valid format list in each system. No independent video-system property is known, so do not invent a PTP command.
-4. Capture a dedicated long-standby log if the R8 raises ERR70. Build 55's short log does not contain ERR70, so no safe recovery fix has been validated yet.
-5. Next hardware work: verify live-view restart after format change; profile USB transfer + decode/display at 60 Hz; then focus on fully editable HUD placement, original record-start/stop audio cues, and expanding only libgphoto2-verified settings.
-6. Do not guess PTP codes. Do not write 0xD11B or 0xD1BC.
+1. Confirm the Build 66 HUD in portrait and landscape: all four setting-key groups must remain visible inside the preview on the left and right; REC/PHOTO and SET must remain on the notch-side rail.
+2. Re-test touch AF against a visible focus target. The sent normalized coordinates should now match the logged tap coordinate; verify the camera's response on all orientations.
+3. Re-run the EOS descriptor scan and confirm that 0x2019 Camera Busy no longer repeats across all 13 requests, and that only returned option lists become editable controls.
+4. Test finite and unlimited interval capture in Stills mode, including stop, mode switch, and recording start. The interval is app-side and timer accuracy depends on iOS scheduling and camera response.
+5. Test multi-select download with a mixed photo/video set. Progress is file-count based (the existing ImageCaptureCore bridge does not expose byte-level progress); stop waits for the active file to complete.
+6. Re-test all 12 video format entries and 60 Hz poll behavior. Build 65 shows 43–44 new fps for 4K 59.94p and 42 for FHD 59.94p, not 60; also check the phone-processing warning at 76 ms/frame.
+7. PAL/NTSC switching still depends on capturing a valid format list in each system. No independent video-system property is known, so do not invent a PTP command.
+8. Capture a dedicated long-standby log if the R8 raises ERR70. Build 65's supplied log does not show ERR70, so no safe recovery fix has been validated yet.
+9. Do not guess PTP codes. Never write 0xD11B or 0xD1BC.
