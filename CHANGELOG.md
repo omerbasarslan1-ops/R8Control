@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.02 (Build 115 refresh; no app-source changes)
+- Refreshes the IPA build from the exact HUD 1 full-screen letterbox source already compiled successfully in Build 114.
+- Build 114 completed both the unsigned iOS build and IPA packaging steps and uploaded the `R8Control-ipa` artifact. This confirms CI compilation/packaging only; real iPhone 13 and EOS R8 behavior still requires device testing.
+- This commit updates documentation only and deliberately avoids speculative source changes without a reported compiler/runtime error.
+
 ## 1.02 (HUD 1 full-screen letterbox control layout; awaiting CI and device verification)
 - Changed HUD 1 to use the full screen for an aspect-fitted camera preview, preserving the source image rather than cropping it to make room for controls.
 - Moved REC/elapsed time, SET and camera controls into the actual black letterbox bands around the feed. Landscape uses compact single-column side-band controls when the gutters are narrow; portrait uses a top REC/SET row and bottom two-row control tray.

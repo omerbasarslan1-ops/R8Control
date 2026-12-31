@@ -5,6 +5,7 @@ Rules: Swift 5 + Obj-C, xcodegen, iOS 12 target. Never guess PTP codes. Never wr
 Update this file with every change; the build adds the build number and recent commits, and attaches it to the release.
 
 ## Where we are
+- Build #114 succeeded on GitHub Actions for commit 249bdb143b456aec4d26738a4a291412ebad9e53. The iOS build and IPA packaging steps both completed; artifact `R8Control-ipa` was uploaded. This verifies compilation/packaging only, not the HUD geometry or camera behavior on an iPhone/R8. This follow-up is a documentation-only build refresh to produce a fresh IPA from the same source.
 - Version 1.02. Set the version in VERSION and Support/Info.plist. Add each release to CHANGELOG.md.
 - Fixed libgphoto2-verified PTP decoding in `USBCamera.swift` (`0xD102`–`0xD110`) and removed the unnecessary iOS 15.2 gate on `ModeSwitching` / `isUSBOrPTPIPConnection()` so iOS 12 PTP/IP connections retain full controls.
 - Build 65 is a user-supplied R8/iPhone 13 test log. It verifies the pre-Build-66 camera paths listed below; the new source changes in this handoff still require CI and a fresh device test.
@@ -62,7 +63,7 @@ Update this file with every change; the build adds the build number and recent c
 - This is a source-level change only until a real R8/iPhone test confirms the UI and camera response.
 
 ## Known limits / next tests
-1. Verify HUD 2 on the iPhone 13 in portrait, landscape-left and landscape-right: notch-side REC/time + SET, opposite-side 2x6 control rail, centred 16:9 Movie preview, and rounded red tally pill. Check the portrait 6x2 tray for clipping and legibility.
+1. Verify HUD 1 full-screen aspect-fitted preview and controls in the actual black letterbox bands on iPhone 13 portrait, landscape-left and landscape-right. Also verify HUD 2's notch-side REC/time + SET, opposite-side 2x6 control rail: notch-side REC/time + SET, opposite-side 2x6 control rail, centred 16:9 Movie preview, and rounded red tally pill. Check the portrait 6x2 tray for clipping and legibility.
 2. Re-test touch AF against a visible target. The sent normalized coordinates should match the displayed-image tap after the portrait/landscape and 16:9 preview paths are considered.
 3. Re-run the EOS descriptor scan and confirm the 0x2019 Camera Busy storm no longer repeats across all requests; only camera-returned choices may become writable.
 4. Test finite and unlimited interval capture in Stills mode, including stop, mode switch, and recording start. This is app-side scheduling, not the R8's internal interval timer.
