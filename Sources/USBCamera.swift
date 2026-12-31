@@ -963,8 +963,8 @@ final class USBCamera: Camera {
             : "Card export finished — normal live-view polling restored")
     }
 
-    func cancelCardMediaDownload() {
-        usb.cancelDownload()
+    func stopCardMediaDownloadAfterCurrentFile() {
+        usb.requestStopAfterCurrentDownload()
     }
 
     func downloadCardMedia(_ item: CardMediaItem,

@@ -65,9 +65,9 @@ final class CardBrowserViewController: UIViewController, UICollectionViewDataSou
             guard let self = self else { return }
             if self.batchActive {
                 self.batchStopRequested = true
-                self.messageLabel.text = "Cancelling the active file transfer…"
-                self.downloadButton.setTitle("CANCELLING…", for: .normal)
-                self.camera.cancelCardMediaDownload()
+                self.messageLabel.text = "Stopping after the current file finishes…"
+                self.downloadButton.setTitle("STOPPING…", for: .normal)
+                self.camera.stopCardMediaDownloadAfterCurrentFile()
                 return
             }
             self.dismiss(animated: true) { self.onDismiss?() }
@@ -290,10 +290,10 @@ final class CardBrowserViewController: UIViewController, UICollectionViewDataSou
     private func downloadSelectionOrStop() {
         if batchActive {
             batchStopRequested = true
-            downloadButton.setTitle("CANCELLING…", for: .normal)
+            downloadButton.setTitle("STOPPING…", for: .normal)
             messageLabel.isHidden = false
-            messageLabel.text = "Cancelling the active USB transfer…"
-            camera.cancelCardMediaDownload()
+            messageLabel.text = "Stopping after the current file finishes…"
+            camera.stopCardMediaDownloadAfterCurrentFile()
             return
         }
         let selected = allItems.filter { selectedIDs.contains($0.id) }
@@ -329,7 +329,7 @@ final class CardBrowserViewController: UIViewController, UICollectionViewDataSou
         progressBar.isHidden = false
         progressBar.progress = 0
         downloadButton.isEnabled = true
-        downloadButton.setTitle("CANCEL EXPORT", for: .normal)
+        downloadButton.setTitle("STOP AFTER FILE", for: .normal)
         selectButton.isEnabled = false
         camera.setCardTransferActive(true)
         if isRecordingProvider?() == true {
@@ -369,7 +369,9 @@ final class CardBrowserViewController: UIViewController, UICollectionViewDataSou
                     self.batchURLs.append(url)
                     self.batchCompletedBytes += max(1, item.sizeBytes)
                 } else {
-                    self.batchErrors.append("\(item.name): \(error ?? "Download failed or cancelled")")
+                    if !self.batchStopRequested {
+                        self.batchErrors.append("\(item.name): \(error ?? "Download failed")")
+                    }
                 }
                 self.batchIndex += 1
                 if self.batchStopRequested || self.batchIndex >= self.batchItems.count {
@@ -390,7 +392,7 @@ final class CardBrowserViewController: UIViewController, UICollectionViewDataSou
         downloadButton.setTitle("EXPORT \(selectedIDs.count)", for: .normal)
         let total = batchItems.count
         let completed = batchURLs.count
-        let suffix = batchStopRequested ? "cancelled" : "complete"
+        let suffix = batchStopRequested ? "stopped" : "complete"
         messageLabel.isHidden = false
         messageLabel.text = "USB export \(suffix): \(completed)/\(total) files downloaded."
         progressBar.progress = Float(min(1.0, Double(batchCompletedBytes) / Double(batchTotalBytes)))

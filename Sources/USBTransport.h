@@ -22,7 +22,8 @@ NS_ASSUME_NONNULL_BEGIN
                            toURL:(NSURL *)destinationURL
                          progress:(void (^)(double fraction))progress
                        completion:(void (^)(NSURL * _Nullable savedURL, NSError * _Nullable error))completion;
-- (void)cancelDownload;
+/// Requests stopping the export queue after the current iOS ImageCaptureCore download completes.
+- (void)requestStopAfterCurrentDownload;
 @end
 
 NS_ASSUME_NONNULL_END

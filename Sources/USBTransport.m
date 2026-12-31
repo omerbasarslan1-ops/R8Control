@@ -9,6 +9,7 @@
 @property (nonatomic, strong) NSMutableDictionary<NSString *, void (^)(UIImage * _Nullable)> *thumbCallbacks;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, void (^)(NSURL * _Nullable, NSError * _Nullable)> *downloadCallbacks;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, void (^)(double)> *downloadProgressCallbacks;
+@property (nonatomic, strong) NSMutableSet<NSString *> *stopAfterCurrentDownloadKeys;
 @property (nonatomic, assign, readwrite) BOOL catalogReady;
 @property (nonatomic, assign) BOOL notifyPending;
 @property (nonatomic, assign) NSInteger activeThumbs;
@@ -23,6 +24,7 @@
         _thumbCallbacks = [NSMutableDictionary dictionary];
         _downloadCallbacks = [NSMutableDictionary dictionary];
         _downloadProgressCallbacks = [NSMutableDictionary dictionary];
+        _stopAfterCurrentDownloadKeys = [NSMutableSet set];
         _catalogReady = NO;
     }
     return self;
@@ -49,7 +51,6 @@
     self.catalogReady = NO;
     ICCameraDevice *camera = self.camera;
     if (camera) {
-        if ([camera respondsToSelector:@selector(cancelDownload)]) [camera cancelDownload];
         [camera requestCloseSession];
     }
     // Resolve pending app callbacks before detaching the device delegate.
@@ -58,6 +59,7 @@
     NSArray *pendingDownloads = [self.downloadCallbacks allValues];
     [self.downloadCallbacks removeAllObjects];
     [self.downloadProgressCallbacks removeAllObjects];
+    [self.stopAfterCurrentDownloadKeys removeAllObjects];
     for (void (^cb)(NSURL * _Nullable, NSError * _Nullable) in pendingDownloads) {
         cb(nil, stopError);
     }
@@ -215,9 +217,11 @@
                didDownloadSelector:@selector(didDownloadFile:error:options:contextInfo:) contextInfo:nil];
 }
 
-- (void)cancelDownload {
+- (void)requestStopAfterCurrentDownload {
     dispatch_async(dispatch_get_main_queue(), ^{
-        if (self.camera && [self.camera respondsToSelector:@selector(cancelDownload)]) [self.camera cancelDownload];
+        // The iOS ImageCaptureCore SDK does not expose ICCameraDevice.cancelDownload.
+        // Stop the export queue cooperatively after the in-flight file finishes.
+        [self.stopAfterCurrentDownloadKeys addObjectsFromArray:self.downloadCallbacks.allKeys];
     });
 }
 
@@ -241,6 +245,8 @@
     dispatch_async(dispatch_get_main_queue(), ^{
         NSString *key = [self identifierForFile:file];
         void (^cb)(NSURL * _Nullable, NSError * _Nullable) = self.downloadCallbacks[key];
+        BOOL stopAfterCurrent = [self.stopAfterCurrentDownloadKeys containsObject:key];
+        [self.stopAfterCurrentDownloadKeys removeObject:key];
         [self.downloadCallbacks removeObjectForKey:key];
         [self.downloadProgressCallbacks removeObjectForKey:key];
         if (!cb) return;
@@ -251,6 +257,13 @@
         NSURL *dir = options[ICDownloadsDirectoryURL];
         NSString *savedName = options[ICSavedFilename] ?: options[ICSaveAsFilename] ?: file.name;
         NSURL *finalURL = (dir && savedName) ? [dir URLByAppendingPathComponent:savedName] : nil;
+        if (stopAfterCurrent) {
+            if (finalURL) [[NSFileManager defaultManager] removeItemAtURL:finalURL error:nil];
+            NSError *stopError = [NSError errorWithDomain:@"usb" code:5
+                userInfo:@{NSLocalizedDescriptionKey: @"Export stopped after the active file finished"}];
+            cb(nil, stopError);
+            return;
+        }
         cb(finalURL, nil);
     });
 }
@@ -292,6 +305,7 @@
         NSArray *pendingDownloads = [self.downloadCallbacks allValues];
         [self.downloadCallbacks removeAllObjects];
         [self.downloadProgressCallbacks removeAllObjects];
+        [self.stopAfterCurrentDownloadKeys removeAllObjects];
         for (void (^cb)(NSURL * _Nullable, NSError * _Nullable) in pendingDownloads) {
             cb(nil, unplugErr);
         }

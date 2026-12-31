@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.02 (ImageCaptureCore iOS stop behavior build fix; awaiting CI)
+- Removed calls to `ICCameraDevice.cancelDownload`, which the iOS SDK marks unavailable at compile time.
+- Export stop is now cooperative: the active file is allowed to finish, its temporary download is discarded, and the queue stops before starting the next file. The UI says “STOP AFTER FILE” and reports the resulting stopped state.
+- This avoids calling an unavailable selector on iOS; CI verification is pending.
+
 ## 1.02 (iOS 12 build compatibility correction; awaiting CI)
 - Replaced the iOS 13-only `UIFont.monospacedSystemFont` call in HUD 2 with an iOS 12-compatible Menlo Bold font and system-font fallback.
 - Removed the unused HUD layout and FPS diagnostic locals reported as compiler warnings in Build 110.
@@ -11,7 +16,7 @@
 - Centred the Movie preview in a 16:9 stage between the two rails and cropped the R8's 3:2 live-view image to fill it edge-to-edge. Portrait mode reflows controls to six columns by two rows and keeps the 16:9 preview centred.
 - Mapped touch-AF coordinates and iPhone Vision person boxes through the 16:9 crop, preserving sensor targeting after the preview reframing.
 - Fixed the RAW/cRAW/JPEG ERR70-risk path: Canon EOS 0xD120 is a packed 16-bit RAW/JPEG pair, not an ordinal setting. Removed it from the generic 32-bit write map and disabled remote image-quality writes until its real supported packed values and UINT16 writer are implemented. Image quality remains camera-menu controlled.
-- Added ImageCaptureCore byte-level transfer progress, active-download cancellation and an iOS Files export picker for selected card files. The Files picker can target a mounted external USB drive.
+- Added ImageCaptureCore byte-level transfer progress, cooperative stop-after-current-file behavior and an iOS Files export picker for selected card files. The Files picker can target a mounted external USB drive.
 - Added a recording-aware export mode: it does not pause live view, lowers polling to 8 Hz, suppresses competing GetEvent/KeepDeviceOn commands, and refuses new app-side camera-setting, shutter, AF, focus, zoom and format commands during transfer. It warns that the active clip may not be available until recording ends. Concurrent recording and card download still requires real-R8 testing.
 - USB disconnect now resolves pending export callbacks with an explicit error; progress state is cleared on completion, cancellation or disconnect.
 
@@ -21,7 +26,7 @@
 - Paused live-view scheduling during documented Canon EOS descriptor scans, added quiet spacing/retries, and resumed live view afterwards to reduce the Build 65 0x2019 Camera Busy storm.
 - Added measured camera live-view FPS, unique-frame FPS and USB transfer time plus iPhone decode/image-processing time to the HUD/Settings diagnostics.
 - Replaced the old open-ended Timelapse cycle with configurable app-side interval capture: start delay, interval, shot count and stop.
-- Added Card Browser multi-select and sequential USB card downloads; this was later upgraded to byte-level progress, active-download cancellation and Files export in the HUD 2/USB export changes above.
+- Added Card Browser multi-select and sequential USB card downloads; this was later upgraded to byte-level progress, stop-after-current-file behavior and Files export in the HUD 2/USB export changes above.
 - Grouped camera-reported AF Method, Continuous AF and Movie Servo AF under Focus & Zoom only when the camera returns choices; labelled phone-side Vision person tracking separately from Canon Eye Detection.
 - Documented camera-side focus bracketing, Bulb timer and audio controls as unavailable remotely until their R8 PTP controls are verified.
 - Corrected Color Space raw-value decoding (1=sRGB, 2=Adobe RGB) and Auto Power Off raw values (durations in seconds).
