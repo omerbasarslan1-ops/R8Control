@@ -60,12 +60,14 @@ Update this file with every change; the build adds the build number and recent c
 - This is a source-level change only until a real R8/iPhone test confirms the UI and camera response.
 
 ## Known limits / next tests
-1. Confirm the Build 66 HUD in portrait and landscape: all four setting-key groups must remain visible inside the preview on the left and right; REC/PHOTO and SET must remain on the notch-side rail.
-2. Re-test touch AF against a visible focus target. The sent normalized coordinates should now match the logged tap coordinate; verify the camera's response on all orientations.
-3. Re-run the EOS descriptor scan and confirm that 0x2019 Camera Busy no longer repeats across all 13 requests, and that only returned option lists become editable controls.
-4. Test finite and unlimited interval capture in Stills mode, including stop, mode switch, and recording start. The interval is app-side and timer accuracy depends on iOS scheduling and camera response.
-5. Test multi-select download with a mixed photo/video set. Progress is file-count based (the existing ImageCaptureCore bridge does not expose byte-level progress); stop waits for the active file to complete.
-6. Re-test all 12 video format entries and 60 Hz poll behavior. Build 65 shows 43–44 new fps for 4K 59.94p and 42 for FHD 59.94p, not 60; also check the phone-processing warning at 76 ms/frame.
-7. PAL/NTSC switching still depends on capturing a valid format list in each system. No independent video-system property is known, so do not invent a PTP command.
-8. Capture a dedicated long-standby log if the R8 raises ERR70. Build 65's supplied log does not show ERR70, so no safe recovery fix has been validated yet.
-9. Do not guess PTP codes. Never write 0xD11B or 0xD1BC.
+1. Verify HUD 2 on the iPhone 13 in portrait, landscape-left and landscape-right: notch-side REC/time + SET, opposite-side 2x6 control rail, centred 16:9 Movie preview, and rounded red tally pill. Check the portrait 6x2 tray for clipping and legibility.
+2. Re-test touch AF against a visible target. The sent normalized coordinates should match the displayed-image tap after the portrait/landscape and 16:9 preview paths are considered.
+3. Re-run the EOS descriptor scan and confirm the 0x2019 Camera Busy storm no longer repeats across all requests; only camera-returned choices may become writable.
+4. Test finite and unlimited interval capture in Stills mode, including stop, mode switch, and recording start. This is app-side scheduling, not the R8's internal interval timer.
+5. Test multi-select export with mixed photos/videos, byte-level progress, cancellation, and export to Files and a mounted external USB drive.
+6. During an active R8 recording, test export of previously finalized files. Confirm the recording remains stable, the monitor recovers from 8 Hz polling after export, and the active clip is not offered as a safe export target until recording ends. Concurrent recording/download is experimental until this test passes.
+7. Keep remote RAW/cRAW/JPEG writes disabled. D120 must be decoded from actual R8 packed UINT16 descriptor values and written with a correctly typed encoder before remote image-quality control is restored. Re-test ordinary camera-menu changes and confirm no new ERR70.
+8. Re-test all 12 video format entries and poll behavior. Build 65 shows about 43–44 new fps for 4K 59.94p and about 42 for FHD 59.94p, not 60; also check the phone-processing warning at 76 ms/frame.
+9. PAL/NTSC switching still depends on capturing a valid format list in each system. No independent video-system property is known, so do not invent a PTP command.
+10. Capture a dedicated long-standby log if the R8 raises ERR70. Build 65's supplied log did not contain ERR70; the D120 change blocks one unsafe write path but does not prove a broader camera/transport ERR70 fix.
+11. Do not guess PTP codes. Never write 0xD11B or 0xD1BC.
