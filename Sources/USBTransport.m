@@ -47,7 +47,20 @@
 
 - (void)stop {
     self.catalogReady = NO;
-    [self.camera requestCloseSession];
+    ICCameraDevice *camera = self.camera;
+    if (camera) {
+        [camera cancelDownload];
+        [camera requestCloseSession];
+    }
+    // Resolve pending app callbacks before detaching the device delegate.
+    NSError *stopError = [NSError errorWithDomain:@"usb" code:4
+                                         userInfo:@{NSLocalizedDescriptionKey: @"USB camera disconnected during file export"}];
+    NSArray *pendingDownloads = [self.downloadCallbacks allValues];
+    [self.downloadCallbacks removeAllObjects];
+    [self.downloadProgressCallbacks removeAllObjects];
+    for (void (^cb)(NSURL * _Nullable, NSError * _Nullable) in pendingDownloads) {
+        cb(nil, stopError);
+    }
     // ImageCaptureCore does not zero these, so clear them or it may message freed memory.
     self.camera.delegate = nil;
     self.browser.delegate = nil;
@@ -57,8 +70,6 @@
     [self.filesById removeAllObjects];
     [self.thumbCallbacks removeAllObjects];
     self.activeThumbs = 0;
-    [self.downloadCallbacks removeAllObjects];
-    [self.downloadProgressCallbacks removeAllObjects];
 }
 
 - (void)dealloc {
