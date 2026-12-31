@@ -6,7 +6,7 @@
 - Mapped touch-AF coordinates and iPhone Vision person boxes through the 16:9 crop, preserving sensor targeting after the preview reframing.
 - Fixed the RAW/cRAW/JPEG ERR70-risk path: Canon EOS 0xD120 is a packed 16-bit RAW/JPEG pair, not an ordinal setting. Removed it from the generic 32-bit write map and disabled remote image-quality writes until its real supported packed values and UINT16 writer are implemented. Image quality remains camera-menu controlled.
 - Added ImageCaptureCore byte-level transfer progress, active-download cancellation and an iOS Files export picker for selected card files. The Files picker can target a mounted external USB drive.
-- Added a recording-aware export mode: it does not pause live view, lowers polling to 8 Hz, suppresses competing GetEvent/KeepDeviceOn commands during transfer, and warns that the active clip may not be available until recording ends. Concurrent recording and card download still requires real-R8 testing.
+- Added a recording-aware export mode: it does not pause live view, lowers polling to 8 Hz, suppresses competing GetEvent/KeepDeviceOn commands, and refuses new app-side camera-setting, shutter, AF, focus, zoom and format commands during transfer. It warns that the active clip may not be available until recording ends. Concurrent recording and card download still requires real-R8 testing.
 - USB disconnect now resolves pending export callbacks with an explicit error; progress state is cleared on completion, cancellation or disconnect.
 
 ## 1.02 (post-Build 65 source changes; awaiting CI and device verification)
