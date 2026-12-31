@@ -91,6 +91,10 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     private var imageSize = CGSize(width: 3, height: 2)
     var lastImage: CGImage?
     private var interval: Timer?
+    private var intervalRunning = false
+    private var intervalShotInterval: TimeInterval = 5
+    private var intervalShotsRemaining: Int?
+    private var intervalShotsTaken = 0
     private var clock: Timer?
     private var frames = 0
     private var fps = 0
@@ -286,12 +290,8 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
             },
             toggle("PHONE\nREC") { [weak self] in self?.togglePhoneRecording() ?? false },
             ActionButton("FRAME\nGRAB") { [weak self] in self?.grab() },
-            cycle("TIMELAPSE", [("OFF", 0.0), ("2s", 2.0), ("5s", 5.0), ("10s", 10.0), ("30s", 30.0)]) { [weak self] (v: Double) in
-                self?.interval?.invalidate()
-                if v > 0 {
-                    self?.interval = Timer.scheduledTimer(withTimeInterval: v, repeats: true) { [weak self] _ in self?.camera?.takePhoto() }
-                }
-            },
+            timelapseButton = ActionButton("INTERVAL\nCAPTURE") { [weak self] in self?.handleIntervalCaptureTap() },
+            timelapseButton,
             ActionButton("10s\nTIMER") { [weak self] in
                 self?.status.text = "Photo in 10 seconds"
                 DispatchQueue.main.asyncAfter(deadline: .now() + 10) { self?.camera?.takePhoto() }
@@ -541,6 +541,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     // MARK: Card Browser & Presets
     private func presentCardBrowser() {
         guard let cam = camera else { return }
+        if intervalRunning { stopIntervalCapture(message: "Interval stopped — opening card browser") }
         let vc = CardBrowserViewController(camera: cam)
         vc.modalPresentationStyle = .fullScreen
         present(vc, animated: true)
@@ -780,6 +781,9 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
 
     func cameraRecording(_ on: Bool) {
         guard on != recording else { return }
+        if on && intervalRunning {
+            stopIntervalCapture(message: "Interval stopped — recording started")
+        }
         recording = on
         RecordingCue.shared.play(started: on)
         personDetector.notifyExternalRecordingState(on)
@@ -930,6 +934,12 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
             } else if let txt = cam.batteryLevelText, !txt.isEmpty {
                 parts.append("📷\(txt)")
             }
+            if let measured = cam.uniqueLiveViewFPS ?? cam.liveViewFPS {
+                parts.append(String(format: "LV %.0f", measured))
+            }
+            if let transfer = cam.transferMilliseconds {
+                parts.append(String(format: "%.0fms", transfer))
+            }
             if cam.overheatWarning { parts.append("⚠") }
         }
         UIDevice.current.isBatteryMonitoringEnabled = true
@@ -1018,7 +1028,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         picker.frame = CGRect(x: settingsBar.frame.minX, y: settingsBar.frame.minY - (isPad ? 50 : 44),
                               width: settingsBar.frame.width, height: isPad ? 44 : 38)
         stage.frame = video
-        hud.arrange(notchLeft: notchLeft, videoFrame: video)
+        hud.arrange(notchLeft: notchLeft, videoFrame: video, safeInsets: view.safeAreaInsets)
         if hudMode == .sidePanels {
             recPill.frame = CGRect(x: video.midX - recPill.frame.width / 2, y: max(6, view.safeAreaInsets.top + 2),
                                    width: recPill.frame.width, height: recPill.frame.height)
@@ -1423,10 +1433,96 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         pro.shootTimer = nil
         pro.recStop?.cancel()
         pro.recStop = nil
+        stopIntervalCapture(message: nil)
+    }
+
+    private func handleIntervalCaptureTap() {
+        if intervalRunning {
+            stopIntervalCapture(message: "Interval stopped after \(intervalShotsTaken) shutter triggers")
+            return
+        }
+        guard !recording else {
+            status.text = "Stop video recording before starting interval photos"
+            return
+        }
+        if let mode = camera as? ModeSwitching, !mode.isStills {
+            status.text = "Switch the R8 to Stills mode for interval photos"
+            return
+        }
+        let controller = IntervalCaptureViewController()
+        controller.onStart = { [weak self] delay, every, shots in
+            self?.startIntervalCapture(delay: delay, every: every, shots: shots)
+        }
+        controller.modalPresentationStyle = .formSheet
+        present(controller, animated: true)
+    }
+
+    private func startIntervalCapture(delay: TimeInterval, every: TimeInterval, shots: Int?) {
+        guard !recording else {
+            status.text = "Interval not started — video recording is active"
+            return
+        }
+        if let mode = camera as? ModeSwitching, !mode.isStills {
+            status.text = "Interval not started — switch the R8 to Stills mode"
+            return
+        }
+        interval?.invalidate()
+        intervalRunning = true
+        intervalShotInterval = max(2, every)
+        intervalShotsRemaining = shots
+        intervalShotsTaken = 0
+        timelapseButton?.setTitle("STOP\nINTERVAL", for: .normal)
+        timelapseButton?.isOn = true
+        let count = shots.map { "\($0) shots" } ?? "unlimited shots"
+        status.text = String(format: "Interval armed — first shot in %.0fs, then every %.0fs (%@)", delay, intervalShotInterval, count)
+        scheduleIntervalShot(after: delay)
+    }
+
+    private func scheduleIntervalShot(after delay: TimeInterval) {
+        guard intervalRunning else { return }
+        interval?.invalidate()
+        interval = Timer.scheduledTimer(withTimeInterval: max(0.1, delay), repeats: false) { [weak self] _ in
+            self?.fireIntervalShot()
+        }
+    }
+
+    private func fireIntervalShot() {
+        guard intervalRunning else { return }
+        guard !recording else {
+            stopIntervalCapture(message: "Interval stopped — video recording started")
+            return
+        }
+        if let mode = camera as? ModeSwitching, !mode.isStills {
+            stopIntervalCapture(message: "Interval stopped — camera is no longer in Stills mode")
+            return
+        }
+        guard let cam = camera else {
+            stopIntervalCapture(message: "Interval stopped — camera disconnected")
+            return
+        }
+
+        cam.takePhoto()
+        intervalShotsTaken += 1
+        if let remaining = intervalShotsRemaining {
+            intervalShotsRemaining = remaining - 1
+            if remaining <= 1 {
+                stopIntervalCapture(message: "Interval complete — \(intervalShotsTaken) shutter triggers sent")
+                return
+            }
+        }
+        let remainingText = intervalShotsRemaining.map { "\($0) left" } ?? "∞ left"
+        status.text = "Interval photo \(intervalShotsTaken) sent · \(remainingText)"
+        scheduleIntervalShot(after: intervalShotInterval)
+    }
+
+    private func stopIntervalCapture(message: String?) {
         interval?.invalidate()
         interval = nil
-        timelapseButton?.setTitle("TIMELAPSE\nOFF", for: .normal)
+        intervalRunning = false
+        intervalShotsRemaining = nil
+        timelapseButton?.setTitle("INTERVAL\nCAPTURE", for: .normal)
         timelapseButton?.isOn = false
+        if let message = message { status.text = message }
     }
 
     // MARK: Side-Panel HUD Rails & LUT Split
@@ -1470,6 +1566,9 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         let stills = usb?.isStills ?? false
         if stills != lastStills {
             lastStills = stills
+            if intervalRunning && !stills {
+                stopIntervalCapture(message: "Interval stopped — camera switched to Movie mode")
+            }
             camZoom = 1
             hapticDial.dismissSelf()
         }
@@ -1599,6 +1698,14 @@ extension MainViewController {
         return "\(cam) · \(phn)"
     }
 
+    private func liveViewDiagnosticText() -> String {
+        guard let telemetry = latestTelemetry,
+              let rate = telemetry.uniqueLiveViewFPS ?? telemetry.liveViewFPS else { return "--" }
+        let ms = telemetry.transferMilliseconds.map { Int($0.rounded()) }
+        return ms.map { String(format: "%.1f fps · %d ms", rate, $0) }
+            ?? String(format: "%.1f fps", rate)
+    }
+
     private func settingsSections() -> [SettingsSection] {
         func camRow(_ s: Setting, _ name: String, _ hint: String) -> SettingsRow {
             let state = states[s]
@@ -1640,13 +1747,10 @@ extension MainViewController {
             (.wbAdjustA, "White Balance Shift A", "Blue / amber axis"),
             (.wbAdjustB, "White Balance Shift B", "Magenta / green axis"),
             (.autoPowerOff, "Auto Power Off", "Camera inactivity timer"),
-            (.afMethod, "AF Method / Area", "Live Spot, Flexible Zone or Whole Area"),
-            (.continuousAF, "Continuous AF", "Continuous autofocus in live view"),
             (.highISONR, "High ISO Noise Reduction", "Off, Low, Normal, High or Multi-Shot"),
             (.autoLightingOptimization, "Auto Lighting Optimization", "In-camera highlight/shadow optimization"),
             (.aspectRatio, "Photo Aspect Ratio", "3:2, 1:1, 4:3, 16:9 or 1.6x"),
-            (.aeb, "Auto Exposure Bracketing", "Exposure bracket range"),
-            (.movieServoAF, "Movie Servo AF", "Continuous movie autofocus")
+            (.aeb, "Auto Exposure Bracketing", "Exposure bracket range")
         ]
         let extendedRows = extendedSettings.compactMap { item -> SettingsRow? in
             let (setting, title, hint) = item
@@ -1674,10 +1778,38 @@ extension MainViewController {
                 camRow(.meteringMode, "Metering", "How exposure is measured"),
                 camRow(.driveMode, "Drive", "Single, continuous or timer"),
                 camRow(.ev, "Exposure Compensation", "In-camera exposure compensation"),
-                camRow(.pictureStyle, "Picture Style", "In-camera look")]),
-            SettingsSection(title: "Focus & Zoom", rows: [
-                camRow(.afOperation, "AF Operation", "One-Shot or Servo"),
-                toolRow("PEAKING", "Focus Peaking", "Highlights sharp edges", onOff(assists.peaking))]),
+                camRow(.pictureStyle, "Picture Style", "In-camera look"),
+                SettingsRow(title: "Bulb Timer",
+                            hint: "Remote held-shutter timing was not validated in Build 65; use the R8's own Bulb Timer menu.",
+                            value: "Camera menu", locked: "Not yet remotely controllable", action: nil)]),
+            var focusRows: [SettingsRow] = [
+            camRow(.afOperation, "AF Operation", "One-Shot, AI Servo or AI Focus")
+        ]
+        for item in [
+            (Setting.afMethod, "AF Area / Method", "Camera-reported AF area choices"),
+            (.continuousAF, "Continuous AF", "Continuous autofocus in live view"),
+            (.movieServoAF, "Movie Servo AF", "Camera-reported continuous movie AF")
+        ] as [(Setting, String, String)] {
+            if let state = states[item.0], !state.options.isEmpty {
+                focusRows.append(camRow(item.0, item.1, item.2))
+            }
+        }
+        focusRows.append(SettingsRow(
+            title: "Person Tracking AF (iPhone Vision)",
+            hint: "Phone-side human detection sends AF points; this is not Canon Eye Detection.",
+            value: onOff(trackAFWithPerson), locked: nil
+        ) { [weak self] _, _ in
+            guard let self = self else { return }
+            self.trackAFWithPerson.toggle()
+            self.status.text = self.trackAFWithPerson ? "Phone Vision person AF: ON" : "Phone Vision person AF: OFF"
+        })
+        focusRows.append(toolRow("PEAKING", "Focus Peaking", "Highlights sharp edges", onOff(assists.peaking)))
+        focusRows.append(SettingsRow(
+            title: "Focus Bracketing",
+            hint: "The R8 has an in-camera focus-bracketing mode, but Build 65 did not validate a remote PTP control.",
+            value: "Camera menu", locked: "Not available through validated remote control", action: nil
+        ))
+        SettingsSection(title: "Focus & Zoom", rows: focusRows),
             SettingsSection(title: "Video & Monitor", rows: [
                 open("Video Format / FPS / IS", "Select 4K or FHD, frame rate, Movie Digital IS and 180° shutter") { $0.presentVideoFormatSheet() },
                 SettingsRow(title: "Live View Poll Rate", hint: "60 Hz by default on modern devices; 30 Hz fallback on low-memory hardware.",
@@ -1773,6 +1905,9 @@ extension MainViewController {
                             value: audioVUEnabled ? "On" : "Off", locked: nil) { [weak self] _, _ in
                     _ = self?.toggleAudioVU()
                 },
+                SettingsRow(title: "Camera Audio Input",
+                            hint: "Build 65 did not return a validated remote option list for the R8 recording level, wind filter or audio noise reduction.",
+                            value: "Camera menu", locked: "No verified remote PTP controls", action: nil),
                 open("Presets", "Save and apply favourite HUD/camera setups") { $0.presentPresets() },
                 SettingsRow(title: "Recording Start / Stop Cue",
                             hint: "Original two-tone camera-style audio acknowledgement",
@@ -1799,8 +1934,10 @@ extension MainViewController {
                 },
                 SettingsRow(title: "Lens", hint: "Reported by the camera",
                             value: latestTelemetry?.lens ?? "--", locked: "Read only, reported by the camera", action: nil),
-                SettingsRow(title: "Remaining Shots", hint: "Space left on the card",
+                SettingsRow(title: "Remaining Shots", hint: "Camera-reported estimate of still photos remaining",
                             value: latestTelemetry?.remainingShots.map { "\($0)" } ?? "--", locked: "Read only, reported by the camera", action: nil),
+                SettingsRow(title: "Live View Performance", hint: "Measured camera/cable frame rate and transfer time; poll rate is not the delivered frame rate.",
+                            value: liveViewDiagnosticText(), locked: "Read only, measured over the last 5 seconds", action: nil),
                 open("Customize HUD", "Reorder the home-screen control strips and tap Done") { $0.setEditingLayout(true) },
                 open("Card Browser", "Photos and videos on the SD card") { $0.presentCardBrowser() },
                 open("Live Debug Log", "Diagnostics, error filter and share") { s in
