@@ -528,8 +528,12 @@ final class USBCamera: Camera {
             scheduleNextFrame(after: 0.14)
             return
         }
-        if Date().timeIntervalSince(lastEvent) > 0.75 { pollEvents() }
-        if Date().timeIntervalSince(lastKeepOn) > 20 { lastKeepOn = Date(); send(Op.keepOn) }
+        // ImageCaptureCore owns the active file-transfer transaction. Do not
+        // inject GetEvent or KeepDeviceOn PTP commands into that same transfer.
+        if !cardTransferActive {
+            if Date().timeIntervalSince(lastEvent) > 0.75 { pollEvents() }
+            if Date().timeIntervalSince(lastKeepOn) > 20 { lastKeepOn = Date(); send(Op.keepOn) }
+        }
         let requested = Date()
         send(Op.viewFinder, [0x0020_0000, 0, 0]) { [weak self] data, code in
             guard let self = self, self.running, !self.liveViewPaused else { return }
