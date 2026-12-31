@@ -128,7 +128,8 @@ final class CardBrowserViewController: UIViewController, UICollectionViewDataSou
         }
         camera.onCardMediaUpdated = { [weak self] in
             DispatchQueue.main.async {
-                guard let self = self, self.isViewLoaded, self.view.window != nil, self.presentedViewController == nil else { return }
+                guard let self = self, self.isViewLoaded, self.view.window != nil,
+                      self.presentedViewController == nil, !self.batchActive else { return }
                 self.loadMedia()
             }
         }
@@ -364,9 +365,12 @@ final class CardBrowserViewController: UIViewController, UICollectionViewDataSou
         }) { [weak self] url, error in
             DispatchQueue.main.async {
                 guard let self = self else { return }
-                if let url = url { self.batchURLs.append(url) }
-                else { self.batchErrors.append("\(item.name): \(error ?? "Download failed or cancelled")") }
-                self.batchCompletedBytes += max(1, item.sizeBytes)
+                if let url = url {
+                    self.batchURLs.append(url)
+                    self.batchCompletedBytes += max(1, item.sizeBytes)
+                } else {
+                    self.batchErrors.append("\(item.name): \(error ?? "Download failed or cancelled")")
+                }
                 self.batchIndex += 1
                 if self.batchStopRequested || self.batchIndex >= self.batchItems.count {
                     self.finishBatchDownload()
