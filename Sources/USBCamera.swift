@@ -63,7 +63,8 @@ final class USBCamera: Camera {
             .wbAdjustB: 0xD10C, // PTP_DPC_CANON_EOS_WhiteBalanceAdjustB
             .colorSpace: 0xD10F, // PTP_DPC_CANON_EOS_ColorSpace
             .autoPowerOff: 0xD114, // PTP_DPC_CANON_EOS_AutoPowerOff
-            .imageFormat: 0xD120, // PTP_DPC_CANON_EOS_ImageFormat
+            // 0xD120 is a packed UINT16 RAW/JPEG pair, not a flat list.
+            // It is intentionally read-only until a descriptor-driven UINT16 writer exists.
             .afMethod: 0xD13C, // PTP_DPC_CANON_EOS_AFSelectFocusArea
             .aspectRatio: 0xD194, // PTP_DPC_CANON_EOS_MultiAspect
             .highISONR: 0xD178, // PTP_DPC_CANON_EOS_HighISONoiseReduction
@@ -759,6 +760,8 @@ final class USBCamera: Camera {
         guard let prop = props[setting] else {
             if setting == .stabilization {
                 delegate?.cameraStatus("IS unbound — open 4K/FPS/IS Auto-Map in Settings")
+            } else if setting == .imageFormat {
+                delegate?.cameraStatus("RAW / cRAW / JPEG remote writes disabled: Canon 0xD120 is a packed 16-bit value. Change image quality on the camera to avoid ERR70.")
             }
             return
         }
@@ -1057,16 +1060,8 @@ enum CanonValues {
             ]
             return durations[v] ?? "Power \(v)"
         case .imageFormat:
-            let formats = [
-                "Large Fine JPEG", "Large Normal JPEG", "Medium Fine JPEG", "Medium Normal JPEG",
-                "Small Fine JPEG", "Small Normal JPEG", "Smaller JPEG", "cRAW + Large Fine JPEG",
-                "cRAW + Large Normal JPEG", "RAW + Large Fine JPEG", "RAW + Large Normal JPEG",
-                "cRAW + Medium Fine JPEG", "cRAW + Medium Normal JPEG", "RAW + Medium Fine JPEG",
-                "RAW + Medium Normal JPEG", "cRAW + Small Fine JPEG", "cRAW + Small Normal JPEG",
-                "RAW + Small Fine JPEG", "RAW + Small Normal JPEG", "cRAW + Smaller JPEG",
-                "RAW + Smaller JPEG", "RAW", "cRAW"
-            ]
-            return formats.indices.contains(Int(v)) ? formats[Int(v)] : "Image \(v)"
+            // D120 is a packed UINT16 value, not an ordinal into a menu array.
+            return String(format: "D120 0x%04X", UInt16(truncatingIfNeeded: v))
         case .afMethod:
             let methods = ["Live Spot AF", "Live AF", "Single + Expand Cross", "Single + Expand Surround",
                            "Flexible Zone 1", "Flexible Zone 2", "Flexible Zone 3", "Whole Area AF"]
