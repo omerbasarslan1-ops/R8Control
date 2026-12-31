@@ -799,6 +799,54 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     }
 
     private var waitingFrame: Data?
+
+    // MARK: Home screen capture and format keys
+    private var hudPhotoBtn: ActionButton!
+    private var hudResBtn: ActionButton!
+    private var hudRateBtn: ActionButton!
+
+    /// "4K 29.97p" -> ("4K", "29.97p")
+    private func formatParts(_ name: String) -> (size: String, rate: String) {
+        let base = name.components(separatedBy: " (option")[0]
+        guard let cut = base.range(of: " ", options: .backwards) else { return ("--", "--") }
+        return (String(base[..<cut.lowerBound]), String(base[cut.upperBound...]))
+    }
+
+    private func refreshFormatKeys() {
+        let now = formatParts((camera as? ModeSwitching)?.videoFormat ?? "")
+        for (key, title) in [(hudResBtn, "RES\n\(now.size)"), (hudRateBtn, "FPS\n\(now.rate)")] {
+            if let key = key, key.title(for: .normal) != title { key.setTitle(title, for: .normal) }
+        }
+    }
+
+    private func pickFormat(resolution: Bool, from key: UIView) {
+        guard let usb = camera as? ModeSwitching, !usb.videoFormats.isEmpty else {
+            status.text = "Connect by USB in movie mode to list formats"
+            return
+        }
+        let all = usb.videoFormats.map { formatParts($0) }
+        let now = formatParts(usb.videoFormat)
+        let sheet = UIAlertController(title: resolution ? "Resolution" : "Frame rate", message: nil, preferredStyle: .actionSheet)
+        var shown: [String] = []
+        for part in all {
+            let value = resolution ? part.size : part.rate
+            if shown.contains(value) || (!resolution && part.size != now.size) { continue }
+            shown.append(value)
+            // Keep the other half of the format when the camera offers that pair.
+            let index = all.firstIndex(where: { resolution ? ($0.size == value && $0.rate == now.rate) : ($0.size == now.size && $0.rate == value) })
+                ?? all.firstIndex(where: { $0.size == value })
+            guard let pick = index else { continue }
+            let mark = value == (resolution ? now.size : now.rate) ? "✓ " : ""
+            sheet.addAction(UIAlertAction(title: mark + value, style: .default) { _ in
+                UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+                usb.setVideoFormat(pick)
+            })
+        }
+        sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        sheet.popoverPresentationController?.sourceView = key
+        sheet.popoverPresentationController?.sourceRect = key.bounds
+        present(sheet, animated: true)
+    }
     private var slowLoggedAt = Date.distantPast
     func cameraFrame(_ jpeg: Data) {
         // Keep the newest frame that arrives while one is being drawn instead of dropping it.
@@ -879,6 +927,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     private func tick() {
         fps = frames
         frames = 0
+        refreshFormatKeys()
         var elapsed = 0
         if let start = recordStart {
             elapsed = max(0, Int(Date().timeIntervalSince(start)))
@@ -1422,7 +1471,17 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         hudISBtn = ActionButton("IS\n--") { [weak self] in self?.handleISTap() }
         let hudSettingsBtn = ActionButton("⚙\nSET") { [weak self] in self?.presentSettings() }
         hudLeftRail.pinsLastToBottom = true
-        hudLeftRail.buttons = [hudRecBtn, hudSettingsBtn]
+        hudPhotoBtn = ActionButton("◉\nPHOTO") { [weak self] in
+            UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+            self?.camera?.takePhoto()
+        }
+        hudResBtn = ActionButton("RES\n--") { [weak self] in
+            if let self = self { self.pickFormat(resolution: true, from: self.hudResBtn) }
+        }
+        hudRateBtn = ActionButton("FPS\n--") { [weak self] in
+            if let self = self { self.pickFormat(resolution: false, from: self.hudRateBtn) }
+        }
+        hudLeftRail.buttons = [hudRecBtn, hudPhotoBtn, hudResBtn, hudRateBtn, hudSettingsBtn]
 
         hudShutterBtn = ActionButton("SS\n--") { [weak self] in self?.openSettingAndPrompt(.shutter) }
         hudIrisBtn = ActionButton("IRIS\n--") { [weak self] in self?.openSettingAndPrompt(.aperture) }
@@ -1632,11 +1691,6 @@ extension MainViewController {
                     sheet.popoverPresentationController?.sourceView = cell
                     sheet.popoverPresentationController?.sourceRect = cell.bounds
                     host.present(sheet, animated: true)
-                },
-                SettingsRow(title: "60 fps Test", hint: "Requests frames without pacing",
-                            value: UserDefaults.standard.bool(forKey: "r8.lv60") ? "On" : "Off", locked: nil) { host, _ in
-                    UserDefaults.standard.set(!UserDefaults.standard.bool(forKey: "r8.lv60"), forKey: "r8.lv60")
-                    host.dismiss(animated: true)
                 },
                 SettingsRow(title: "Self Test", hint: "Stop recording first. Takes about 25 seconds",
                             value: "Run", locked: camera is ModeSwitching ? nil : "Needs a USB or Wi-Fi connection") { [weak self] host, _ in

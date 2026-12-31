@@ -442,8 +442,7 @@ final class USBCamera: Camera {
                 self.delegate?.cameraFrame(jpeg)
                 // Pace from when the frame was requested, so transfer time is not added on top.
                 let took = Date().timeIntervalSince(requested)
-                let fast = UserDefaults.standard.bool(forKey: "r8.lv60")
-                delay = fast ? 0.001 : max(0.001, 1.0 / 31.0 - took)
+                delay = max(0.001, 1.0 / 31.0 - took)
                 if jpeg != self.lastJpeg { self.statUnique += 1; self.lastJpeg = jpeg }
                 self.statFrames += 1
                 self.statTransfer += took
@@ -515,7 +514,7 @@ final class USBCamera: Camera {
                     if type == 0xC189 { formatNow = Data(bytes.dropFirst(12).prefix(40)) }
                     if type == 0xC18A {
                         let n = Int(bytes.le32(16))
-                        if n > 0, n < 64, 20 + n * 40 <= size {
+                        if n > 0, n < 64, n > 1 || formatList.isEmpty, 20 + n * 40 <= size {
                             formatList = (0..<n).map { Data(bytes.dropFirst(20 + $0 * 40).prefix(40)) }
                         }
                     }

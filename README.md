@@ -1,14 +1,26 @@
-# R8 Control v5
+# R8 Control — 1.0 Beta 1
 
-Canon EOS R8 monitor and remote control for iOS (USB PTP, PTP/IP Wi-Fi, CCAPI Wi-Fi, Bluetooth, Demo).
+Monitor and remote control for the **Canon EOS R8** on iPhone and iPad.
 
-## New in v5
-- **4K / FHD / FPS / Movie Digital IS panel**: split resolution & frame-rate switcher, 180° shutter sync, and Digital IS (`OFF` / `ON` / `ENH`) control
-- **Live IS / 4K / FPS Auto-Map**: records EOS R8 `0xD1B0–0xD1FF` PTP events with change-diff highlighting so you can bind real firmware opcodes & custom labels permanently in 1 tap
-- **CCAPI Auto-Discovery**: queries `GET /ccapi` across `ver100/ver110/ver120/ver130` to detect `moviesize`, `moviequality`, `moviedigitalis`, drive, metering, AF operation & Picture Style automatically
-- **PTP/IP Reliability**: cancellable stall timers, generation-guarded reconnects, transaction cancel & clean data assembly
-- **External Monitor Anamorphic Desqueeze**: HDMI/AirPlay output now applies proper desqueeze & aspect fit
-- **Unified Obsidian & Amber R8Theme**: crisp amber/black active contrast, tally red `REC`, full haptics & spring animations across Settings, LUT Studio, Card Browser, Toolbox, Presets, Media Viewer & Debug Log
+## Features
+- Live view over USB at about 29–30 fps (measured on iPhone)
+- Main screen keys: record, photo, resolution, frame rate, shutter, iris, ISO, LUT, zoom
+- Touch AF, camera zoom (1x, 5x, 10x), card browser, C-Log3 preview LUT, monitoring assists
+- Settings with search and Quick Access, Self Test, Live Debug Log
 
 ## Install
 Download `R8Control.ipa` from **Releases** and install it with Sideloadly.
+
+## Connect
+1. Plug the camera into the phone with a USB cable.
+2. Put the camera in movie mode for resolution and frame rate choices.
+
+## Known limits
+- Wi-Fi does not connect yet.
+- The Bluetooth remote does not set ISO or shutter speed.
+- IS control is not available.
+- The 4K / FHD labels are inferred from the camera's data; check the camera screen.
+- Live view tops out around 30 fps in our tests.
+
+## Development
+Swift 5 and Objective-C, XcodeGen, iOS 12 deployment target. See `HANDOFF.md` and `CHANGELOG.md`.
