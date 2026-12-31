@@ -366,7 +366,6 @@ final class CanonMovieRegistry {
 
     func summaryText() -> String {
         let isBind = boundProp(for: .stabilization).map { String(format: "0x%04X", $0) } ?? "unbound"
-        let fpsBind = boundProp(for: .framerate).map { String(format: "0x%04X", $0) } ?? "unbound"
         var lines: [String] = [
             "R8Control Canon EOS Property Dump",
             "Movie Format: observed 0xD20D payload",

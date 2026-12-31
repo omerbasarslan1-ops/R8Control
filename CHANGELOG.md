@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.02 (iOS 12 build compatibility correction; awaiting CI)
+- Replaced the iOS 13-only `UIFont.monospacedSystemFont` call in HUD 2 with an iOS 12-compatible Menlo Bold font and system-font fallback.
+- Removed the unused HUD layout and FPS diagnostic locals reported as compiler warnings in Build 110.
+- Build 110 failed during Swift compilation before packaging; this correction is not considered build-verified until the follow-up workflow passes.
+
+
 ## 1.02 (HUD 2 / USB card export / ERR70 mitigation; awaiting CI and R8 verification)
 - Rebuilt HUD 2 with a notch-side REC + elapsed timer and SET rail, a two-column by six-row opposite-side control rail, rectangular keys and a rounded red tally pill at the top of the feed.
 - Centred the Movie preview in a 16:9 stage between the two rails and cropped the R8's 3:2 live-view image to fill it edge-to-edge. Portrait mode reflows controls to six columns by two rows and keeps the 16:9 preview centred.

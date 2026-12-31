@@ -8,6 +8,7 @@ Update this file with every change; the build adds the build number and recent c
 - Version 1.02. Set the version in VERSION and Support/Info.plist. Add each release to CHANGELOG.md.
 - Fixed libgphoto2-verified PTP decoding in `USBCamera.swift` (`0xD102`–`0xD110`) and removed the unnecessary iOS 15.2 gate on `ModeSwitching` / `isUSBOrPTPIPConnection()` so iOS 12 PTP/IP connections retain full controls.
 - Build 65 is a user-supplied R8/iPhone 13 test log. It verifies the pre-Build-66 camera paths listed below; the new source changes in this handoff still require CI and a fresh device test.
+- Build 110 CI reached Swift compilation but failed on one iOS availability error: `UIFont.monospacedSystemFont(ofSize:weight:)` in `HUD.swift` requires iOS 13 while the app still targets iOS 12. The HUD now uses an iOS 12-compatible Menlo Bold font with a system-font fallback. The two unused-local warnings from that build were also removed. This correction awaits the next CI run.
 - Do not throttle or drop frames in `cameraFrame`.
 
 ## Build 65 findings (user-supplied R8 log)

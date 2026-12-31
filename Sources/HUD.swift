@@ -98,7 +98,7 @@ final class HUDControls: UIView {
             button.layer.borderColor = R8Theme.border.cgColor
             button.backgroundColor = R8Theme.surface
             button.setTitleColor(R8Theme.textPrimary, for: .normal)
-            button.titleLabel?.font = UIFont.monospacedSystemFont(ofSize: 8.5, weight: .semibold)
+            button.titleLabel?.font = UIFont(name: "Menlo-Bold", size: 8.5) ?? UIFont.boldSystemFont(ofSize: 8.5)
             button.titleLabel?.numberOfLines = 2
             button.titleLabel?.adjustsFontSizeToFitWidth = true
             button.titleLabel?.minimumScaleFactor = 0.68
@@ -236,7 +236,6 @@ final class HUDControls: UIView {
                                      width: cellWidth, height: cellHeight))
             }
         } else {
-            let topHeight: CGFloat = 48
             place(mainButton, CGRect(x: safe.minX + 6, y: safe.minY + 4, width: 76, height: 40))
             place(setButton, CGRect(x: safe.maxX - 82, y: safe.minY + 4, width: 76, height: 40))
             place(recordInfo, CGRect(x: safe.minX + 88, y: safe.minY + 3,
