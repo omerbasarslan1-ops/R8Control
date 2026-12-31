@@ -58,6 +58,12 @@ final class HUDControls: UIView {
         recordingBar.backgroundColor = R8Theme.tallyRed
         recordingBar.isUserInteractionEnabled = false
         recordingBar.isHidden = true
+        recordingBar.layer.cornerRadius = 4
+        if #available(iOS 13.0, *) { recordingBar.layer.cornerCurve = .continuous }
+        recordingBar.layer.shadowColor = R8Theme.tallyRed.cgColor
+        recordingBar.layer.shadowOpacity = 0.85
+        recordingBar.layer.shadowRadius = 12
+        recordingBar.layer.shadowOffset = .zero
         for key in Key.allCases {
             let b = ActionButton("\(key.title)\n--") {}
             b.onTap = { [weak self, weak b] in
@@ -153,8 +159,8 @@ final class HUDControls: UIView {
         let mainX = notchLeft ? leftMargin : bounds.width - rightMargin - side
         place(mainButton, CGRect(x: mainX, y: top + 16, width: side, height: side))
         place(setButton, CGRect(x: mainX, y: bottom - 66, width: side, height: 50))
-        // A compact rounded square is easier to hit and reads more like a camera shutter key.
-        mainButton.layer.cornerRadius = min(17, side * 0.25)
+        // Keep the primary REC / PHOTO control circular; the tally is a separate status light.
+        mainButton.layer.cornerRadius = side / 2
 
         let list = visibleKeys
         let cols = columns
@@ -169,7 +175,11 @@ final class HUDControls: UIView {
             place(b, CGRect(x: startX + CGFloat(i % cols) * (keyWidth + gap),
                             y: startY + CGFloat(i / cols) * (keyH + gap), width: keyWidth, height: keyH))
         }
-        recordingBar.frame = CGRect(x: 0, y: 0, width: bounds.width, height: 2)
+        let tallyHeight: CGFloat = isPad ? 18 : 16
+        let tallyInset = max(12, safeAreaInsets.left + 10)
+        recordingBar.frame = CGRect(x: tallyInset, y: max(4, safeAreaInsets.top + 3),
+                                    width: max(0, bounds.width - 2 * tallyInset), height: tallyHeight)
+        recordingBar.layer.cornerRadius = 4
         bringSubviewToFront(recordingBar)
     }
 }

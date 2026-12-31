@@ -7,7 +7,7 @@
 - Made the observed 0xD20D video-format list the source of truth for the quick FPS selector; quick selections now write the captured format entry instead of the separate experimental 0xD1xx mapping.
 - Wired the existing unified 4K / FHD / FPS / Movie Digital IS / 180° shutter sheet into the main action strip and Settings; removed duplicate Movie Size / Video Format rows.
 - Moved rarely used monitor overlays (monochrome, digital zoom, crosshair, grid, guides, vectorscope, histogram, waveform, de-squeeze) out of the main tool strip and into Settings, with direct Settings actions.
-- Updated the full-screen HUD for iPhone notch safe areas, a squarer REC/PHOTO key, and a thin red recording tally along the top edge.
+- Updated the full-screen HUD for iPhone notch safe areas, kept the REC/PHOTO key circular, and added a wide, prominent FX3-inspired red tally bar along the top edge while recording.
 - Clarified near/far focus-step labels.
 - 60 Hz polling remains opt-in until a camera test shows stable frame delivery after format changes; the build-55 test recorded zero new frames immediately after switching to 4K 59.94p.
 
