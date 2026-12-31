@@ -1,5 +1,6 @@
 #import "USBTransport.h"
 #import <ImageCaptureCore/ImageCaptureCore.h>
+#import <sys/types.h>
 
 @interface USBTransport () <ICDeviceBrowserDelegate, ICCameraDeviceDelegate, ICCameraDeviceDownloadDelegate>
 @property (nonatomic, strong) ICDeviceBrowser *browser;
