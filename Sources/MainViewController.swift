@@ -1620,6 +1620,29 @@ extension MainViewController {
                 toolRow("PEAKING", "Focus Peaking", "Highlights sharp edges", onOff(assists.peaking))]),
             SettingsSection(title: "Video & Monitor", rows: [
                 camRow(.framerate, "Movie Size", "Resolution and frame rate"),
+                SettingsRow(title: "Video Format", hint: "Resolution and frame rate",
+                            value: (camera as? ModeSwitching)?.videoFormat ?? "Not reported",
+                            locked: ((camera as? ModeSwitching)?.videoFormats.isEmpty ?? true) ? "Switch to movie mode once so the camera lists formats" : nil) { [weak self] host, cell in
+                    guard let usb = self?.camera as? ModeSwitching else { return }
+                    let sheet = UIAlertController(title: "Video Format", message: nil, preferredStyle: .actionSheet)
+                    for (i, name) in usb.videoFormats.enumerated() {
+                        sheet.addAction(UIAlertAction(title: name, style: .default) { _ in usb.setVideoFormat(i) })
+                    }
+                    sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+                    sheet.popoverPresentationController?.sourceView = cell
+                    sheet.popoverPresentationController?.sourceRect = cell.bounds
+                    host.present(sheet, animated: true)
+                },
+                SettingsRow(title: "60 fps Test", hint: "Requests frames without pacing",
+                            value: UserDefaults.standard.bool(forKey: "r8.lv60") ? "On" : "Off", locked: nil) { host, _ in
+                    UserDefaults.standard.set(!UserDefaults.standard.bool(forKey: "r8.lv60"), forKey: "r8.lv60")
+                    host.dismiss(animated: true)
+                },
+                SettingsRow(title: "Self Test", hint: "Stop recording first. Takes about 25 seconds",
+                            value: "Run", locked: camera is ModeSwitching ? nil : "Needs a USB or Wi-Fi connection") { [weak self] host, _ in
+                    (self?.camera as? ModeSwitching)?.runSelfTest()
+                    host.dismiss(animated: true)
+                },
                 SettingsRow(title: "Movie / Stills", hint: "Switches the camera over USB or Wi-Fi", value: "›",
                             locked: camera is ModeSwitching ? nil : "Needs a USB or Wi-Fi connection") { [weak self] host, cell in
                     let sheet = UIAlertController(title: "Movie / Stills", message: nil, preferredStyle: .actionSheet)

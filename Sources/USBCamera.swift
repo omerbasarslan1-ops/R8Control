@@ -67,6 +67,13 @@ final class USBCamera: Camera {
     }
     private var didStop = false
 
+    // MARK: Video format (0xD20D, observed on the R8: a 40-byte entry plus the camera's allowed list)
+    private var formatNow = Data()
+    private var formatList: [Data] = []
+    private var rawValues: [UInt32: UInt32] = [:]
+    private var lastJpeg = Data()
+    private var statUnique = 0
+
     // MARK: Shooting mode and movie switch (codes verified in libgphoto2)
     private var modeValues: [UInt32] = []
     private var seenRecords: [String: String] = [:]
@@ -435,14 +442,16 @@ final class USBCamera: Camera {
                 self.delegate?.cameraFrame(jpeg)
                 // Pace from when the frame was requested, so transfer time is not added on top.
                 let took = Date().timeIntervalSince(requested)
-                delay = max(0.001, 1.0 / 31.0 - took)
+                let fast = UserDefaults.standard.bool(forKey: "r8.lv60")
+                delay = fast ? 0.001 : max(0.001, 1.0 / 31.0 - took)
+                if jpeg != self.lastJpeg { self.statUnique += 1; self.lastJpeg = jpeg }
                 self.statFrames += 1
                 self.statTransfer += took
                 let span = Date().timeIntervalSince(self.statStart)
                 if span >= 5 {
-                    DebugLog.shared.add(String(format: "LV rate %.1f fps, camera+cable %.0f ms per frame",
-                                               Double(self.statFrames) / span, 1000 * self.statTransfer / Double(self.statFrames)))
-                    self.statStart = Date(); self.statFrames = 0; self.statTransfer = 0
+                    DebugLog.shared.add(String(format: "LV rate %.1f fps (%.1f new), camera+cable %.0f ms per frame",
+                                               Double(self.statFrames) / span, Double(self.statUnique) / span, 1000 * self.statTransfer / Double(self.statFrames)))
+                    self.statStart = Date(); self.statFrames = 0; self.statTransfer = 0; self.statUnique = 0
                 }
             }
             self.scheduleNextFrame(after: delay)
@@ -500,8 +509,19 @@ final class USBCamera: Camera {
             if size < 8 || offset + size > d.count || type == 0 { break }
             if size >= 16 {
                 let prop = d.le32(offset + 8)
+                if type == 0xC189, size == 16 { rawValues[prop] = d.le32(offset + 12) }
+                if prop == 0xD20D, size >= 52, offset + size <= d.count {
+                    let bytes = Data(d.dropFirst(offset).prefix(size))
+                    if type == 0xC189 { formatNow = Data(bytes.dropFirst(12).prefix(40)) }
+                    if type == 0xC18A {
+                        let n = Int(bytes.le32(16))
+                        if n > 0, n < 64, 20 + n * 40 <= size {
+                            formatList = (0..<n).map { Data(bytes.dropFirst(20 + $0 * 40).prefix(40)) }
+                        }
+                    }
+                }
                 // Discovery: log any property whose record changes, whatever its number.
-                if prop != 0xD111 && prop != 0xD11B && (type == 0xC189 || type == 0xC18A) {
+                if prop != 0xD111 && prop != 0xD11B && (type == 0xC189 || (type == 0xC18A && prop == 0xD20D)) {
                     let key = String(format: "%04X/%04X", prop, type)
                     let raw = (offset..<(offset + min(size, 64))).map { String(format: "%02X", d[d.startIndex + $0]) }.joined()
                     if seenRecords[key] != raw {
@@ -742,9 +762,10 @@ final class USBCamera: Camera {
 
     // MARK: Card Browser
     func setCameraZoom(level: Int) {
-        // 0xD11B is AvailableShots (read-only) on Canon EOS; log clearly rather than sending invalid write
-        DebugLog.shared.add("USB Zoom \(level)x (unsupported: 0xD11B read-only)")
-        delegate?.cameraStatus("Monitor Zoom \(level)x (0xD11B is read-only AvailableShots on EOS R8)")
+        send(0x9158, [UInt32(level)], highPriority: true, retries: 2) { [weak self] _, code in
+            DebugLog.shared.add("USB Zoom \(level)x -> \(PTPCode.describe(code))")
+            if code != PTPCode.ok { self?.delegate?.cameraStatus("Camera refused \(level)x zoom") }
+        }
     }
 
     func setVideoSystem(_ system: VideoSystem) {
@@ -889,7 +910,74 @@ protocol ModeSwitching: AnyObject {
     func modeName(_ v: UInt32) -> String
     func setShootingMode(_ raw: UInt32)
     func setMovieMode(_ on: Bool)
+    var videoFormat: String { get }
+    var videoFormats: [String] { get }
+    func setVideoFormat(_ index: Int)
+    func runSelfTest()
 }
 
 @available(iOS 15.2, *)
 extension USBCamera: ModeSwitching {}
+
+extension USBCamera {
+    private func formatName(_ e: Data) -> String {
+        guard e.count == 40 else { return "Not reported" }
+        // Word 2: frame rate x100. Word 3: 5 looks like 4K and 0 like Full HD (to be confirmed on camera).
+        let size = e.le32(8) == 5 ? "4K" : (e.le32(8) == 0 ? "FHD" : "Size \(e.le32(8))")
+        return String(format: "%@ %.2fp", size, Double(e.le32(4)) / 100)
+    }
+    var videoFormat: String { return formatName(formatNow) }
+    var videoFormats: [String] {
+        return formatList.enumerated().map { i, e in
+            let name = formatName(e)
+            let earlier = formatList.prefix(i).filter { formatName($0) == name }.count
+            return earlier == 0 ? name : "\(name) (option \(earlier + 1))"
+        }
+    }
+    func setVideoFormat(_ index: Int) {
+        guard formatList.indices.contains(index) else { return }
+        var out = Data()
+        out.appendLE(UInt32(48))
+        out.appendLE(UInt32(0xD20D))
+        out.append(formatList[index])
+        send(Op.setValue, [], out: out, highPriority: true, retries: 4) { [weak self] _, code in
+            DebugLog.shared.add("Video format set -> \(PTPCode.describe(code))")
+            if code != PTPCode.ok { self?.delegate?.cameraStatus("Camera refused that format") }
+        }
+    }
+
+    /// Changes each control, checks the camera reports the change, then puts the old value back.
+    func runSelfTest() {
+        var steps: [() -> Void] = []
+        DebugLog.shared.add("TEST start")
+        for setting in [Setting.iso, .shutter, .aperture, .wb] {
+            guard let prop = props[setting], let old = rawValues[prop],
+                  let other = (available[setting] ?? []).first(where: { $0 != old }) else {
+                DebugLog.shared.add("TEST \(setting.title) SKIP (camera offers no other value)")
+                continue
+            }
+            steps.append { [weak self] in self?.setProp(prop, other) }
+            steps.append { [weak self] in
+                DebugLog.shared.add("TEST \(setting.title) \(self?.rawValues[prop] == other ? "PASS" : "FAIL")")
+                self?.setProp(prop, old)
+            }
+        }
+        let old = formatNow
+        if let other = formatList.firstIndex(where: { $0 != old }), let back = formatList.firstIndex(of: old) {
+            steps.append { [weak self] in self?.setVideoFormat(other) }
+            steps.append { [weak self] in
+                DebugLog.shared.add("TEST Video format \(self?.formatNow == self?.formatList.dropFirst(other).first ? "PASS" : "FAIL")")
+                self?.setVideoFormat(back)
+            }
+        } else { DebugLog.shared.add("TEST Video format SKIP") }
+        steps.append { [weak self] in self?.setCameraZoom(level: 5) }
+        steps.append { [weak self] in self?.setCameraZoom(level: 1) }
+        steps.append { [weak self] in
+            DebugLog.shared.add("TEST done")
+            self?.delegate?.cameraStatus("Self test done: see Live Debug Log")
+        }
+        for (i, step) in steps.enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0 * Double(i), execute: step)
+        }
+    }
+}
