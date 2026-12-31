@@ -948,7 +948,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         if let phoneMS = lastPhoneProcessingMilliseconds {
             parts.append(String(format: "APP %.0fms", phoneMS))
         }
-        }
+
         UIDevice.current.isBatteryMonitoringEnabled = true
         let level = UIDevice.current.batteryLevel
         let phoneLow = level >= 0 && level < 0.15 && UIDevice.current.batteryState != .charging
