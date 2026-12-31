@@ -157,6 +157,10 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         doneEditButton.alpha = 0
         view.addSubview(doneEditButton)
 
+        cleanTopBar.alpha = 0
+        cleanBottomBar.alpha = 0
+        cleanTopBar.isHidden = true
+        cleanBottomBar.isHidden = true
         view.addSubview(cleanTopBar)
         view.addSubview(cleanBottomBar)
         lutSplitLine.backgroundColor = R8Theme.amber.withAlphaComponent(0.9)
@@ -206,6 +210,16 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
 
         clock = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
         use(DemoCamera())
+        // HUD 1 starts with a full-screen, aspect-fitted feed and controls in its letterbox bands.
+        [tools, actions, settingsBar, status, timeLabel, hudToggleButton, recPill].forEach {
+            $0.isHidden = true
+            $0.alpha = 0
+        }
+        cleanTopBar.alpha = 0
+        cleanBottomBar.alpha = 0
+        hud.isHidden = false
+        hud.alpha = 1
+        refreshHUDRailLabels()
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
             if let s = self { UpdateChecker.check(from: s, silent: true) }
         }
@@ -929,7 +943,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
             elapsed = max(0, Int(Date().timeIntervalSince(start)))
         }
         recPill.update(recording: recording, elapsed: elapsed)
-        recPill.isHidden = hudMode != .normal // HUD 2 has its own REC + timecode side rail
+        recPill.isHidden = true // HUD controls own REC state and elapsed time in both HUD layouts.
 
         var parts: [String] = ["\(fps)fps"]
         if let cam = latestTelemetry {
@@ -1009,10 +1023,12 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         hud.frame = view.bounds
 
         let video: CGRect
-        if hudMode == .sidePanels {
-            // Landscape: dedicated notch-side REC/SET rail, centred 16:9 feed,
-            // and a two-column by six-row camera-control rail opposite the notch.
-            // Portrait: top REC/SET bar, centred 16:9 feed, and a 6x2 control tray.
+        if hudMode == .normal {
+            // HUD 1: let the image use the entire display. HUD controls live in the
+            // real letterbox bands created by the aspect-fitted camera frame.
+            video = view.bounds
+        } else if hudMode == .sidePanels {
+            // HUD 2 remains the compact side-panel alternative.
             let aspect = lastStills
                 ? max(1.0, imageSize.width * squeeze / max(1, imageSize.height))
                 : (16.0 / 9.0)
@@ -1063,9 +1079,8 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         picker.frame = CGRect(x: settingsBar.frame.minX, y: settingsBar.frame.minY - (isPad ? 50 : 44),
                               width: settingsBar.frame.width, height: isPad ? 44 : 38)
         stage.frame = video
-        hud.arrange(notchLeft: isPad || notchLeft, videoFrame: video, safeInsets: view.safeAreaInsets)
         lutSplitLine.frame = CGRect(x: video.width / 2 - 1, y: 0, width: 2, height: video.height)
-        stage.layer.cornerRadius = hidden ? 0 : (isPad ? 16 : 12)
+        stage.layer.cornerRadius = (hudMode == .normal || hidden) ? 0 : (isPad ? 16 : 12)
         let histW: CGFloat = isPad ? 176 : 128
         let histH: CGFloat = isPad ? 88 : 64
         let waveW: CGFloat = isPad ? 240 : 180
@@ -1078,6 +1093,19 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         vectorscopeView.frame = CGRect(x: video.maxX - vecSize - 8, y: max(video.minY + 8, video.maxY - vecSize - 8), width: vecSize, height: vecSize)
         audioVU.frame = CGRect(x: video.minX + 8, y: max(video.minY + 8, video.maxY - vuH - 8), width: vuW, height: vuH)
         layoutPicture()
+        let hudImageFrame: CGRect
+        if hudMode == .normal, picture.bounds.width > 0, picture.bounds.height > 0 {
+            // Use the fitted image rectangle rather than the full stage or a zoomed/panned frame.
+            let size = picture.bounds.size
+            let fitted = CGRect(x: (stage.bounds.width - size.width) / 2,
+                                y: (stage.bounds.height - size.height) / 2,
+                                width: size.width, height: size.height)
+            hudImageFrame = stage.convert(fitted, to: view)
+        } else {
+            hudImageFrame = video
+        }
+        hud.arrange(notchLeft: isPad || notchLeft, videoFrame: hudImageFrame, safeInsets: view.safeAreaInsets)
+        hud.layoutIfNeeded()
         layoutCleanFeedBars(area: area)
         hapticDial.frame = view.bounds
         view.bringSubviewToFront(hapticDial)
@@ -1177,28 +1205,32 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         let nextRaw = (hudMode.rawValue + 1) % 3
         hudMode = HUDMode(rawValue: nextRaw) ?? .normal
         hidden = (hudMode != .normal)
-        let showNormal = (hudMode == .normal)
-        let showRails = (hudMode == .sidePanels)
-        let showClean = (hudMode == .cleanFeed)
-        recPill.isHidden = !showNormal
-        let normalViews: [UIView] = [tools, actions, settingsBar, status, timeLabel, hudToggleButton]
-        if showNormal { normalViews.forEach { $0.isHidden = false } }
-        if showRails { hud.isHidden = false; refreshHUDRailLabels() }
+        let showHUD = hudMode == .normal || hudMode == .sidePanels
+        let showRails = hudMode == .sidePanels
+        let showClean = hudMode == .cleanFeed
+        let legacyViews: [UIView] = [tools, actions, settingsBar, status, timeLabel, hudToggleButton, recPill]
+
+        legacyViews.forEach {
+            $0.alpha = 0
+            $0.isHidden = true
+        }
+        hud.isHidden = !showHUD
+        if showHUD { refreshHUDRailLabels() }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         UIView.animate(withDuration: 0.24, delay: 0, usingSpringWithDamping: 0.88, initialSpringVelocity: 0.3,
                        options: [.allowUserInteraction], animations: {
-            normalViews.forEach { $0.alpha = showNormal ? 1 : 0 }
-            self.hud.alpha = showRails ? 1 : 0
+            self.hud.alpha = showHUD ? 1 : 0
             self.cleanTopBar.alpha = showClean ? 1 : 0
             self.cleanBottomBar.alpha = showClean ? 1 : 0
             self.view.setNeedsLayout()
             self.view.layoutIfNeeded()
         }) { _ in
-            if !showNormal { normalViews.forEach { $0.isHidden = true } }
-            if !showRails { self.hud.isHidden = true; self.toast.alpha = 0 }
+            if !showHUD { self.hud.isHidden = true; self.toast.alpha = 0 }
+            self.cleanTopBar.isHidden = !showClean
+            self.cleanBottomBar.isHidden = !showClean
             self.rebuildPicker()
         }
-        if showRails { status.text = "Side-Panel HUD (double-tap for Clean Feed)" }
+        if showRails { status.text = "Side-Panel HUD" }
     }
 
     @objc private func dragged(_ g: UIPanGestureRecognizer) {

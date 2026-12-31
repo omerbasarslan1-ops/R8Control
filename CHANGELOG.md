@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.02 (HUD 1 full-screen letterbox control layout; awaiting CI and device verification)
+- Changed HUD 1 to use the full screen for an aspect-fitted camera preview, preserving the source image rather than cropping it to make room for controls.
+- Moved REC/elapsed time, SET and camera controls into the actual black letterbox bands around the feed. Landscape uses compact single-column side-band controls when the gutters are narrow; portrait uses a top REC/SET row and bottom two-row control tray.
+- Kept HUD 2 as a separate side-panel mode; HUD 1 is now the default full-screen control layout.
+- Layout and touch geometry require a fresh iPhone 13 portrait/landscape check.
+
 ## 1.02 (ImageCaptureCore iOS stop behavior build fix; awaiting CI)
 - Removed calls to `ICCameraDevice.cancelDownload`, which the iOS SDK marks unavailable at compile time.
 - Export stop is now cooperative: the active file is allowed to finish, its temporary download is discarded, and the queue stops before starting the next file. The UI says “STOP AFTER FILE” and reports the resulting stopped state.

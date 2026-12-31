@@ -1,8 +1,7 @@
 import UIKit
 
-/// Landscape HUD 2: a notch-side REC/SET rail, a centred preview, and a
-/// two-column control rail on the opposite side. Portrait reflows to a top
-/// REC/SET row and a two-row control tray.
+/// Camera controls arranged in the unused letterbox bands around the full-screen feed.
+/// Landscape uses slim side bars; portrait uses the top and bottom bars.
 final class HUDControls: UIView {
     enum Key: CaseIterable {
         case resolution, rate, quality, system, shutter, iris, iso, wb, kelvin, shutterType, drive, zoom, lut
@@ -24,6 +23,24 @@ final class HUDControls: UIView {
             case .lut: return "LUT"
             }
         }
+
+        var compactTitle: String {
+            switch self {
+            case .resolution: return "RES"
+            case .rate: return "FPS"
+            case .quality: return "Q"
+            case .system: return "SYS"
+            case .shutter: return "SS"
+            case .iris: return "F"
+            case .iso: return "ISO"
+            case .wb: return "WB"
+            case .kelvin: return "K"
+            case .shutterType: return "SHUT"
+            case .drive: return "DRV"
+            case .zoom: return "ZOOM"
+            case .lut: return "LUT"
+            }
+        }
     }
 
     var onKey: ((Key, UIView) -> Void)?
@@ -34,6 +51,8 @@ final class HUDControls: UIView {
     private let setButton = ActionButton("SET") {}
     private let recordInfo = UILabel()
     private var keys: [Key: ActionButton] = [:]
+    private var controlValues: [Key: String] = [:]
+    private var compactControls = false
     private var stills = false
     private var recording = false
     private var showKelvin = false
@@ -137,14 +156,22 @@ final class HUDControls: UIView {
     }
 
     func setValue(_ key: Key, _ value: String, on: Bool = false) {
+        controlValues[key] = value
         guard let button = keys[key] else { return }
-        let title = "\(key.title)\n\(value)"
-        if button.title(for: .normal) != title {
-            UIView.transition(with: button, duration: 0.16,
-                               options: [.transitionCrossDissolve, .allowUserInteraction],
-                               animations: { button.setTitle(title, for: .normal) }, completion: nil)
-        }
+        updateTitle(for: key, button: button)
         if button.isOn != on { button.isOn = on }
+    }
+
+    private func updateTitle(for key: Key, button: ActionButton) {
+        let value = controlValues[key] ?? "--"
+        let title = compactControls ? "\(key.compactTitle) \(value)" : "\(key.title)\n\(value)"
+        if button.title(for: .normal) != title {
+            button.setTitle(title, for: .normal)
+        }
+        button.titleLabel?.numberOfLines = compactControls ? 1 : 2
+        button.titleLabel?.font = UIFont(name: "Menlo-Bold", size: compactControls ? 7.4 : 8.5)
+            ?? UIFont.boldSystemFont(ofSize: compactControls ? 7.4 : 8.5)
+        button.titleLabel?.minimumScaleFactor = compactControls ? 0.58 : 0.68
     }
 
     func update(stills: Bool, recording: Bool, showKelvin: Bool, elapsed: Int) {
@@ -202,52 +229,93 @@ final class HUDControls: UIView {
         }
 
         let safe = bounds.inset(by: parentSafeInsets)
-        let previewCandidate = videoFrame.isEmpty ? safe : videoFrame.intersection(bounds)
-        let previewClip = previewCandidate.intersection(safe)
-        let preview = previewClip.isEmpty ? safe : previewClip
+        let candidate = videoFrame.isEmpty ? safe : videoFrame.intersection(bounds)
+        let preview = candidate.isEmpty ? safe : candidate
+        let leftWidth = max(0, preview.minX - safe.minX)
+        let rightWidth = max(0, safe.maxX - preview.maxX)
+        let topHeight = max(0, preview.minY - safe.minY)
+        let bottomHeight = max(0, safe.maxY - preview.maxY)
         let landscape = safe.width > safe.height
-        let mainOnLeft = isPad || notchLeft
+        let useSideBars = landscape
+            && max(leftWidth, rightWidth) >= 58
+            && (leftWidth + rightWidth) >= (topHeight + bottomHeight)
 
-        if landscape {
-            let mainWidth = mainSideWidth
-            let mainX = mainOnLeft ? safe.minX : safe.maxX - mainWidth
-            place(mainButton, CGRect(x: mainX + 6, y: safe.minY + 10,
-                                     width: mainWidth - 12, height: 46))
-            place(recordInfo, CGRect(x: mainX + 4, y: safe.minY + 60,
-                                     width: mainWidth - 8, height: 42))
-            place(setButton, CGRect(x: mainX + 6, y: safe.maxY - 54,
-                                    width: mainWidth - 12, height: 44))
+        if useSideBars {
+            let leftBar = CGRect(x: safe.minX, y: safe.minY, width: leftWidth, height: safe.height)
+            let rightBar = CGRect(x: preview.maxX, y: safe.minY, width: rightWidth, height: safe.height)
+            let mainBar = (isPad || notchLeft) ? leftBar : rightBar
+            let controlBar = (isPad || notchLeft) ? rightBar : leftBar
 
-            let gridWidth = controlSideWidth
-            let gridX = mainOnLeft ? safe.maxX - gridWidth : safe.minX
-            let grid = CGRect(x: gridX + 4, y: safe.minY + 8,
-                              width: gridWidth - 8, height: safe.height - 16)
-            let inset: CGFloat = 2
-            let gapX: CGFloat = 4
-            let gapY: CGFloat = 5
-            let cellWidth = (grid.width - inset * 2 - gapX) / 2
-            let cellHeight = min(44, (grid.height - inset * 2 - gapY * 5) / 6)
-            for (index, key) in visibleKeys.enumerated() {
-                guard let button = keys[key] else { continue }
-                let row = index / 2
-                let column = index % 2
-                place(button, CGRect(x: grid.minX + inset + CGFloat(column) * (cellWidth + gapX),
-                                     y: grid.minY + inset + CGFloat(row) * (cellHeight + gapY),
-                                     width: cellWidth, height: cellHeight))
+            let mainWidth = max(0, mainBar.width - 4)
+            let mainButtonWidth = min(76, max(0, mainWidth - 4))
+            let mainX = mainBar.midX - mainButtonWidth / 2
+            let mainButtonHeight: CGFloat = 42
+            place(mainButton, CGRect(x: mainX, y: safe.minY + 8,
+                                     width: mainButtonWidth, height: mainButtonHeight))
+            place(recordInfo, CGRect(x: mainBar.minX + 2, y: safe.minY + 54,
+                                     width: max(0, mainBar.width - 4), height: 48))
+            place(setButton, CGRect(x: mainX, y: safe.maxY - 50,
+                                    width: mainButtonWidth, height: 42))
+
+            let grid = CGRect(x: controlBar.minX + 2, y: safe.minY + 5,
+                              width: max(0, controlBar.width - 4), height: max(0, safe.height - 10))
+            compactControls = grid.width < 104
+            for key in Key.allCases {
+                if let button = keys[key] { updateTitle(for: key, button: button) }
+            }
+
+            if compactControls {
+                let count = max(1, visibleKeys.count)
+                let gap: CGFloat = 2
+                let cellHeight = min(30, max(20, (grid.height - gap * CGFloat(count - 1)) / CGFloat(count)))
+                let totalHeight = cellHeight * CGFloat(count) + gap * CGFloat(count - 1)
+                let startY = grid.midY - totalHeight / 2
+                for (index, key) in visibleKeys.enumerated() {
+                    guard let button = keys[key] else { continue }
+                    place(button, CGRect(x: grid.minX, y: startY + CGFloat(index) * (cellHeight + gap),
+                                         width: grid.width, height: cellHeight))
+                }
+            } else {
+                let inset: CGFloat = 2
+                let gapX: CGFloat = 4
+                let gapY: CGFloat = 5
+                let cellWidth = (grid.width - inset * 2 - gapX) / 2
+                let cellHeight = min(44, (grid.height - inset * 2 - gapY * 5) / 6)
+                for (index, key) in visibleKeys.enumerated() {
+                    guard let button = keys[key] else { continue }
+                    let row = index / 2
+                    let column = index % 2
+                    place(button, CGRect(x: grid.minX + inset + CGFloat(column) * (cellWidth + gapX),
+                                         y: grid.minY + inset + CGFloat(row) * (cellHeight + gapY),
+                                         width: cellWidth, height: cellHeight))
+                }
             }
         } else {
-            place(mainButton, CGRect(x: safe.minX + 6, y: safe.minY + 4, width: 76, height: 40))
-            place(setButton, CGRect(x: safe.maxX - 82, y: safe.minY + 4, width: 76, height: 40))
-            place(recordInfo, CGRect(x: safe.minX + 88, y: safe.minY + 3,
+            compactControls = false
+            for key in Key.allCases {
+                if let button = keys[key] { updateTitle(for: key, button: button) }
+            }
+
+            let topBandHeight = max(0, topHeight)
+            let topRowY = topBandHeight >= 48
+                ? safe.minY + (topBandHeight - 42) / 2
+                : safe.minY + 4
+            place(mainButton, CGRect(x: safe.minX + 6, y: topRowY, width: 76, height: 40))
+            place(setButton, CGRect(x: safe.maxX - 82, y: topRowY, width: 76, height: 40))
+            place(recordInfo, CGRect(x: safe.minX + 88, y: topRowY - 1,
                                      width: max(90, safe.width - 176), height: 42))
 
-            let gridHeight: CGFloat = min(92, max(74, safe.height * 0.13))
-            let grid = CGRect(x: safe.minX + 4, y: safe.maxY - gridHeight - 4,
+            let bottomBandHeight = max(0, bottomHeight)
+            let gridHeight = min(112, max(74, bottomBandHeight - 8))
+            let gridY = bottomBandHeight >= gridHeight
+                ? preview.maxY + (bottomBandHeight - gridHeight) / 2
+                : safe.maxY - gridHeight - 4
+            let grid = CGRect(x: safe.minX + 4, y: gridY,
                               width: safe.width - 8, height: gridHeight)
             let gapX: CGFloat = 4
             let gapY: CGFloat = 4
             let cellWidth = (grid.width - gapX * 5) / 6
-            let cellHeight = (grid.height - gapY) / 2
+            let cellHeight = max(18, (grid.height - gapY) / 2)
             for (index, key) in visibleKeys.enumerated() {
                 guard let button = keys[key] else { continue }
                 let row = index / 6
@@ -258,14 +326,18 @@ final class HUDControls: UIView {
             }
         }
 
-        // Independent, rounded red recording marker at the top of the 16:9 feed.
+        // Use the upper letterbox band for the tally when one exists; otherwise
+        // keep the indicator just inside the image edge.
         let tallyWidth = min(preview.width * 0.40, isPad ? 280 : 210)
         let tallyHeight: CGFloat = 8
+        let tallyY = topHeight >= tallyHeight + 8
+            ? safe.minY + (topHeight - tallyHeight) / 2
+            : preview.minY + 4
         recordingBar.frame = CGRect(x: preview.midX - tallyWidth / 2,
-                                    y: preview.minY + 4,
-                                    width: tallyWidth, height: tallyHeight)
+                                    y: tallyY, width: tallyWidth, height: tallyHeight)
         recordingBar.layer.cornerRadius = tallyHeight / 2
         if #available(iOS 13.0, *) { recordingBar.layer.cornerCurve = .continuous }
         bringSubviewToFront(recordingBar)
     }
+
 }
