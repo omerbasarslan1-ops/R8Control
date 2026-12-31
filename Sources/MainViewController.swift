@@ -928,7 +928,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
             elapsed = max(0, Int(Date().timeIntervalSince(start)))
         }
         recPill.update(recording: recording, elapsed: elapsed)
-        recPill.isHidden = hudMode == .cleanFeed // the clean feed bar already shows REC
+        recPill.isHidden = hudMode != .normal // HUD 2 has its own REC + timecode side rail
 
         var parts: [String] = ["\(fps)fps"]
         if let cam = latestTelemetry {
@@ -1009,13 +1009,36 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
 
         let video: CGRect
         if hudMode == .sidePanels {
-            // The REC/PHOTO + SET rail is positioned against the safe area.
-            // Reserve that same rail width from the safe-area frame, not the
-            // full screen bounds, otherwise landscape notch insets let the
-            // preview extend underneath the rail on one side.
-            let mainW = hud.mainSideWidth
-            video = CGRect(x: notchLeft ? area.minX + mainW : area.minX, y: 0,
-                           width: max(80, area.width - mainW), height: view.bounds.height)
+            // Landscape: dedicated notch-side REC/SET rail, centred 16:9 feed,
+            // and a two-column by six-row camera-control rail opposite the notch.
+            // Portrait: top REC/SET bar, centred 16:9 feed, and a 6x2 control tray.
+            let aspect = lastStills
+                ? max(1.0, imageSize.width * squeeze / max(1, imageSize.height))
+                : (16.0 / 9.0)
+            if landscape {
+                let mainOnLeft = isPad || notchLeft
+                let mainWidth = hud.mainSideWidth
+                let controlsWidth = hud.controlSideWidth
+                let leftReserve = mainOnLeft ? mainWidth : controlsWidth
+                let rightReserve = mainOnLeft ? controlsWidth : mainWidth
+                let region = CGRect(x: area.minX + leftReserve, y: area.minY,
+                                    width: max(120, area.width - leftReserve - rightReserve),
+                                    height: area.height)
+                let width = min(region.width, region.height * aspect)
+                let height = width / aspect
+                video = CGRect(x: region.midX - width / 2, y: region.midY - height / 2,
+                               width: width, height: height)
+            } else {
+                let topControls: CGFloat = 50
+                let bottomControls = min(96, max(78, area.height * 0.13))
+                let region = CGRect(x: area.minX, y: area.minY + topControls,
+                                    width: area.width,
+                                    height: max(100, area.height - topControls - bottomControls))
+                let width = min(region.width, region.height * aspect)
+                let height = width / aspect
+                video = CGRect(x: region.midX - width / 2, y: region.midY - height / 2,
+                               width: width, height: height)
+            }
         } else if landscape {
             tools.frame = CGRect(x: area.minX + 4, y: area.minY + topBarH + 4, width: side, height: area.height - topBarH - 8)
             actions.frame = CGRect(x: area.maxX - side - 4, y: area.minY + topBarH + 4, width: side, height: area.height - topBarH - 8)
@@ -1039,12 +1062,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         picker.frame = CGRect(x: settingsBar.frame.minX, y: settingsBar.frame.minY - (isPad ? 50 : 44),
                               width: settingsBar.frame.width, height: isPad ? 44 : 38)
         stage.frame = video
-        hud.arrange(notchLeft: notchLeft, videoFrame: video, safeInsets: view.safeAreaInsets)
-        if hudMode == .sidePanels {
-            recPill.frame = CGRect(x: video.midX - recPill.frame.width / 2, y: max(6, view.safeAreaInsets.top + 2),
-                                   width: recPill.frame.width, height: recPill.frame.height)
-            view.bringSubviewToFront(recPill)
-        }
+        hud.arrange(notchLeft: isPad || notchLeft, videoFrame: video, safeInsets: view.safeAreaInsets)
         lutSplitLine.frame = CGRect(x: video.width / 2 - 1, y: 0, width: 2, height: video.height)
         stage.layer.cornerRadius = hidden ? 0 : (isPad ? 16 : 12)
         let histW: CGFloat = isPad ? 176 : 128
@@ -1104,7 +1122,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         let showNormal = (hudMode == .normal)
         let showRails = (hudMode == .sidePanels)
         let showClean = (hudMode == .cleanFeed)
-        recPill.isHidden = showClean
+        recPill.isHidden = !showNormal
         let normalViews: [UIView] = [tools, actions, settingsBar, status, timeLabel, hudToggleButton]
         if showNormal { normalViews.forEach { $0.isHidden = false } }
         if showRails { hud.isHidden = false; refreshHUDRailLabels() }
@@ -1583,7 +1601,9 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
             camZoom = 1
             hapticDial.dismissSelf()
         }
-        hud.update(stills: stills, recording: recording, showKelvin: states[.wb]?.current == "Kelvin")
+        let elapsed = recordStart.map { max(0, Int(Date().timeIntervalSince($0))) } ?? 0
+        hud.update(stills: stills, recording: recording,
+                   showKelvin: states[.wb]?.current == "Kelvin", elapsed: elapsed)
 
         let format = formatParts(usb?.videoFormat ?? "")
         hud.setValue(.resolution, format.size)
