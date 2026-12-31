@@ -209,10 +209,9 @@
     });
 }
 
-- (void)cameraDevice:(ICCameraDevice *)camera
-didReceiveDownloadProgressForFile:(ICCameraFile *)file
-     downloadedBytes:(off_t)downloadedBytes
-           maxBytes:(off_t)maxBytes {
+- (void)didReceiveDownloadProgressForFile:(ICCameraFile *)file
+                         downloadedBytes:(off_t)downloadedBytes
+                                 maxBytes:(off_t)maxBytes {
     dispatch_async(dispatch_get_main_queue(), ^{
         NSString *key = [self identifierForFile:file];
         void (^progress)(double) = self.downloadProgressCallbacks[key];
