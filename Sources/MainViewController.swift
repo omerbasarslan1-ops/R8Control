@@ -9,8 +9,6 @@ import UniformTypeIdentifiers
 
 final class MainViewController: UIViewController, CameraDelegate, UIDocumentPickerDelegate, UIGestureRecognizerDelegate {
     var camera: Camera?
-    private var isRenderingFrame = false
-    private var lastFrameTimestamp: CFTimeInterval = 0
     private var ptpipFallbackAttempted = false
     let pro = ProState()
     private var assists = Assists()
@@ -802,44 +800,31 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
 
     private var waitingFrame: Data?
     private var slowLoggedAt = Date.distantPast
-    /// Preview width, lowered automatically on devices that cannot draw a frame in time (e.g. iPad mini 2).
-    private var previewWidth = 960
-    private var lastFrameMs = 0.0
-
     func cameraFrame(_ jpeg: Data) {
-        let now = CACurrentMediaTime()
-        if isRenderingFrame { return }
-        let minInterval: CFTimeInterval = isLegacyLowMemoryDevice ? 0.11 : 0.055
-        if now - lastFrameTimestamp < minInterval { return }
-        isRenderingFrame = true
-        lastFrameTimestamp = now
-        defer { isRenderingFrame = false }
-
         // Keep the newest frame that arrives while one is being drawn instead of dropping it.
-        if processing {
-            if lastFrameMs < 25 { waitingFrame = jpeg }   // only fast devices catch up; slow ones skip
-            return
-        }
+        if processing { waitingFrame = jpeg; return }
         processing = true
         let a = assists
         let isPad = UIDevice.current.userInterfaceIdiom == .pad
-        let limit = previewWidth
-        let width = min(limit, a.needsPixels ? (isPad ? 640 : 720) : 960)
+        let width = a.needsPixels ? (isPad ? 640 : 720) : 960
+        let legacy = isLegacyLowMemoryDevice
         let began = Date()
         work.async {
-            // Decode straight to the preview size: much cheaper than decoding full size and shrinking.
-            let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
-                                            kCGImageSourceThumbnailMaxPixelSize: width,
-                                            kCGImageSourceShouldCacheImmediately: true]
-            let source = CGImageSourceCreateWithData(jpeg as CFData, nil)
-                .flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, options as CFDictionary) }
+            // Full decode (build 39, 30 fps). Only low-memory devices decode straight to a smaller size.
+            let source: CGImage?
+            if legacy {
+                let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                                kCGImageSourceThumbnailMaxPixelSize: 640,
+                                                kCGImageSourceShouldCacheImmediately: true]
+                source = CGImageSourceCreateWithData(jpeg as CFData, nil)
+                    .flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, options as CFDictionary) }
+            } else {
+                source = UIImage(data: jpeg)?.cgImage
+            }
             let result = source.map { Imaging.process($0, a, maxWidth: width) }
             DispatchQueue.main.async {
                 self.processing = false
                 let ms = 1000 * Date().timeIntervalSince(began)
-                self.lastFrameMs = ms
-                if ms > 30 { self.previewWidth = max(360, self.previewWidth * 4 / 5) }
-                else if ms < 14 { self.previewWidth = min(960, self.previewWidth + 16) }
                 if ms > 33, Date().timeIntervalSince(self.slowLoggedAt) > 5 {
                     self.slowLoggedAt = Date()
                     DebugLog.shared.add(String(format: "LV phone processing %.0f ms per frame (over 33 ms)", ms))
@@ -1437,7 +1422,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         hudISBtn = ActionButton("IS\n--") { [weak self] in self?.handleISTap() }
         let hudSettingsBtn = ActionButton("⚙\nSET") { [weak self] in self?.presentSettings() }
         hudLeftRail.pinsLastToBottom = true
-        hudLeftRail.buttons = [hudRecBtn, hudFpsBtn, hudSettingsBtn]
+        hudLeftRail.buttons = [hudRecBtn, hudSettingsBtn]
 
         hudShutterBtn = ActionButton("SS\n--") { [weak self] in self?.openSettingAndPrompt(.shutter) }
         hudIrisBtn = ActionButton("IRIS\n--") { [weak self] in self?.openSettingAndPrompt(.aperture) }
@@ -1456,7 +1441,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
             self.hudCamZoomBtn.setTitle("ZOOM\n\(Int(z))x", for: .normal)
             self.haptic.impactOccurred()
         }
-        hudRightRail.buttons = [hudShutterBtn, hudIrisBtn, hudIsoBtn, hudLutBtn, hudCamZoomBtn, hudSysBtn, hudISBtn]
+        hudRightRail.buttons = [hudShutterBtn, hudIrisBtn, hudIsoBtn, hudLutBtn, hudCamZoomBtn]
     }
 
     private func refreshHUDRailLabels() {
