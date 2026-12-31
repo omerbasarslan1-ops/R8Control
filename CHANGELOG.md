@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.02 (HUD 2 / USB card export / ERR70 mitigation; awaiting CI and R8 verification)
+- Rebuilt HUD 2 with a notch-side REC + elapsed timer and SET rail, a two-column by six-row opposite-side control rail, rectangular keys and a rounded red tally pill at the top of the feed.
+- Centred the Movie preview in a 16:9 stage between the two rails. Portrait mode reflows controls to six columns by two rows and keeps the 16:9 preview centred.
+- Fixed the RAW/cRAW/JPEG ERR70-risk path: Canon EOS 0xD120 is a packed 16-bit RAW/JPEG pair, not an ordinal setting. Removed it from the generic 32-bit write map and disabled remote image-quality writes until its real supported packed values and UINT16 writer are implemented. Image quality remains camera-menu controlled.
+- Added ImageCaptureCore byte-level transfer progress, active-download cancellation and an iOS Files export picker for selected card files. The Files picker can target a mounted external USB drive.
+- Added a recording-aware export mode: it does not pause live view, lowers polling to 8 Hz, suppresses competing GetEvent/KeepDeviceOn commands during transfer, and warns that the active clip may not be available until recording ends. Concurrent recording and card download still requires real-R8 testing.
+- USB disconnect now resolves pending export callbacks with an explicit error; progress state is cleared on completion, cancellation or disconnect.
+
 ## 1.02 (post-Build 65 source changes; awaiting CI and device verification)
 - Corrected the full-screen HUD's left/right corner placement using the root view's explicit safe-area insets, clamped the four groups to the visible preview, and reserved the notch-side REC/PHOTO + SET rail from the same safe-area frame so the preview cannot overlap it.
 - Removed the unverified extra Touch AF coordinate transform exposed by Build 65; tap points now go to the camera using the normalized displayed-image coordinate.
