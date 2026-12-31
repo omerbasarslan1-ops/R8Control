@@ -24,9 +24,9 @@ Update this file with every change; the build adds the build number and recent c
 - HUD corner controls now use the root controller's safe-area insets explicitly and clamp their frames to the visible camera preview. REC/PHOTO and SET remain on the notch-side rail.
 - Touch AF no longer applies the unexplained extra coordinate offset seen in Build 65. Verify on a known target in portrait and both landscape orientations.
 - Extended EOS descriptor scanning pauses live-view scheduling and limits competing event/frame traffic, retries busy results, spaces descriptor requests, and restarts live view afterwards.
-- Added measured live-view FPS/new-frame FPS and camera+cable transfer milliseconds to camera telemetry and Settings.
+- Added measured camera live-view FPS/new-frame FPS and USB transfer time, plus iPhone decode/image-processing time, to the HUD/Settings diagnostics.
 - Added configurable phone-scheduled interval capture (start delay, 2/5/10/30/60-second interval, 5/10/25/50/100/unlimited shots). This sends ordinary remote photo triggers; it does not configure the R8's internal interval timer.
-- Card Browser now supports multi-select and sequential batch downloads with per-file progress. Stop takes effect after the current ImageCaptureCore transfer because the existing bridge has no validated active-transfer cancellation API.
+- Card Browser now supports multi-select and sequential batch downloads with file-count progress and current-file status. Stop takes effect after the current ImageCaptureCore transfer because the existing bridge has no validated active-transfer cancellation API.
 - AF Operation stays available, and camera-reported AF Method / Continuous AF / Movie Servo AF choices are grouped under Focus & Zoom when options are actually returned. Phone Vision person tracking is explicitly labelled as phone-side tracking, not Canon Eye Detection.
 - Camera audio input controls, remote focus bracketing, and a remote Bulb hold timer remain unavailable until their actual R8 properties/operations can be safely confirmed. AEB remains conditional on returned descriptor choices.
 - Corrected Color Space labels to raw values 1=sRGB and 2=Adobe RGB; Auto Power Off labels now decode the seconds values returned by Build 65.
