@@ -85,6 +85,32 @@ final class USBCamera: Camera {
     /// 30 Hz is the default on every launch; 60 Hz only for testing.
     static var fastLiveView = false
 
+    // MARK: Extended libgphoto2 EOS properties (Experimental)
+    static let experimentalEOSProps: [(name: String, code: UInt32)] = [
+        ("Metering Mode", 0xD104),
+        ("Drive Mode", 0xD106),
+        ("AF Mode", 0xD108),
+        ("Focus Mode", 0xD10A),
+        ("EV Compensation", 0xD10E),
+        ("Picture Style", 0xD110),
+        ("Color Space", 0xD114),
+        ("Flash EV Comp", 0xD115),
+        ("High ISO NR", 0xD116),
+        ("Long Exp NR", 0xD117),
+        ("Auto Lighting Opt", 0xD118),
+        ("Image Quality", 0xD120),
+        ("Exposure Sim", 0xD179)
+    ]
+
+    func setExperimentalProp(_ prop: UInt32, value: UInt32) {
+        setProp(prop, value) { [weak self] ok, code in
+            DebugLog.shared.add(String(format: "EXP prop=0x%04X val=0x%X -> %@", prop, value, ok ? "OK" : PTPCode.describe(code)))
+            if !ok {
+                self?.delegate?.cameraStatus(String(format: "Prop 0x%04X refused: %@", prop, PTPCode.describe(code)))
+            }
+        }
+    }
+
     // MARK: Shooting mode and movie switch (codes verified in libgphoto2)
     private var modeValues: [UInt32] = []
     private var seenRecords: [String: String] = [:]
@@ -117,7 +143,7 @@ final class USBCamera: Camera {
 
     func setMovieMode(_ on: Bool) {
         let op: UInt16 = on ? 0x9133 : 0x9134
-        send(op, [], highPriority: true, retries: 2) { [weak self] _, code in
+        send(op, [], highPriority: true, retries: 5) { [weak self] _, code in
             DebugLog.shared.add("Movie switch \(on ? "on" : "off") -> \(PTPCode.describe(code))")
             self?.delegate?.cameraStatus(code == PTPCode.ok ? (on ? "Movie mode" : "Stills mode")
                 : "Camera refused: use its stills/movie switch")
