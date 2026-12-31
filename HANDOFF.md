@@ -21,7 +21,7 @@ Update this file with every change; the build adds the build number and recent c
 - PAL probe still failed. There is still no verified independent video-system property; do not invent a PAL/NTSC PTP write.
 
 ## Post-Build 65 source changes (awaiting CI and device verification)
-- HUD corner controls now use the root controller's safe-area insets explicitly and clamp their frames to the visible camera preview. REC/PHOTO and SET remain on the notch-side rail.
+- HUD corner controls use the root controller's safe-area insets and clamp to the preview. The side-panel preview frame now reserves REC/PHOTO + SET from the same safe-area geometry, so the camera image cannot extend underneath the notch-side rail in landscape. REC/PHOTO and SET remain on the notch-side rail.
 - Touch AF no longer applies the unexplained extra coordinate offset seen in Build 65. Verify on a known target in portrait and both landscape orientations.
 - Extended EOS descriptor scanning pauses live-view scheduling and limits competing event/frame traffic, retries busy results, spaces descriptor requests, and restarts live view afterwards.
 - Added measured camera live-view FPS/new-frame FPS and USB transfer time, plus iPhone decode/image-processing time, to the HUD/Settings diagnostics.
