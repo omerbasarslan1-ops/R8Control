@@ -1,4 +1,4 @@
-# R8 Control
+# R8 Control (WORK İN PROGRESS)
 
 Canon EOS R8 monitor and remote control for iOS.
 
