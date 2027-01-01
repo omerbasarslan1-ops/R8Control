@@ -9,6 +9,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 20
+      - name: Unit tests
+        run: swift test
       - run: brew install xcodegen
       - run: /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ github.run_number }}" Support/Info.plist
       - run: xcodegen generate
