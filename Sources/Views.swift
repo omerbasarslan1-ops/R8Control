@@ -42,8 +42,14 @@ final class ActionButton: UIButton {
         if state == .normal { restyleTitle(isOn ? (isTally ? .white : .black) : (isTally ? R8Theme.tallyRed : R8Theme.textPrimary)) }
     }
 
-    private func restyleTitle(_ color: UIColor) {
+    /// Fixed title colour for buttons on a filled background, where the state colour would vanish.
+    var titleColorOverride: UIColor? {
+        didSet { restyleTitle(titleColorOverride ?? (isOn ? (isTally ? .white : .black) : (isTally ? R8Theme.tallyRed : R8Theme.textPrimary))) }
+    }
+
+    private func restyleTitle(_ stateColor: UIColor) {
         guard let title = title(for: .normal) else { return }
+        let color = titleColorOverride ?? stateColor
         let style = NSMutableParagraphStyle()
         style.alignment = .center
         let parts = title.components(separatedBy: "\n")

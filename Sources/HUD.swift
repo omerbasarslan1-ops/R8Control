@@ -305,6 +305,7 @@ final class HUDControls: UIView {
         styleKeys(segmented: notchLayout)
         buildLabel.isHidden = !notchLayout
         if !notchLayout {
+            mainButton.titleColorOverride = nil
             for button in [mainButton, setButton] {
                 button.layer.cornerRadius = 6
                 button.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
@@ -341,7 +342,7 @@ final class HUDControls: UIView {
             }
             setButton.backgroundColor = R8Theme.surfaceElevated
             mainButton.backgroundColor = stills ? R8Theme.surfaceElevated : R8Theme.tallyRed
-            mainButton.setTitleColor(.white, for: .normal)
+            mainButton.titleColorOverride = stills ? nil : .white
 
             // Everything else goes 2x6 in the space opposite the notch. A very wide picture
             // leaves little room, so the grid keeps a usable width and overlaps its edge.
