@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<document type="com.apple.InterfaceBuilder3.CocoaTouch.Storyboard.XIB" version="3.0" toolsVersion="14460" targetRuntime="iOS.CocoaTouch" useAutolayout="YES" launchScreen="YES" useSafeAreas="YES" initialViewController="a-1">
+  <dependencies><plugIn identifier="com.apple.InterfaceBuilder.IBCocoaTouchPlugin" version="14460"/></dependencies>
+  <scenes><scene sceneID="s-1"><objects>
+    <viewController id="a-1" sceneMemberID="viewController">
+      <view key="view" contentMode="scaleToFill" id="v-1">
+        <rect key="frame" x="0.0" y="0.0" width="375" height="667"/>
+        <color key="backgroundColor" red="0" green="0" blue="0" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+      </view>
+    </viewController>
+    <placeholder placeholderIdentifier="IBFirstResponder" id="f-1" sceneMemberID="firstResponder"/>
+  </objects></scene></scenes>
+</document>

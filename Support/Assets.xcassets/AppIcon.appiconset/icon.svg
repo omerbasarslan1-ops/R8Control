@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
+  <!-- R8 Control App Icon -->
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#0a0a0a;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#1a1a1a;stop-opacity:1" />
+    </linearGradient>
+    <linearGradient id="ringGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#ff3b30;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#ff6b6b;stop-opacity:1" />
+    </linearGradient>
+  </defs>
+
+  <!-- Background rounded square -->
+  <rect x="60" y="60" width="904" height="904" rx="220" ry="220" fill="url(#bgGrad)" />
+
+  <!-- Outer ring (recording indicator) -->
+  <circle cx="512" cy="512" r="340" fill="none" stroke="url(#ringGrad)" stroke-width="24" />
+
+  <!-- Inner circle (lens) -->
+  <circle cx="512" cy="512" r="200" fill="#000000" />
+  <circle cx="512" cy="512" r="180" fill="none" stroke="#333333" stroke-width="8" />
+
+  <!-- Record button (red dot) -->
+  <circle cx="512" cy="512" r="78" fill="#ff3b30" />
+  <circle cx="512" cy="512" r="62" fill="#000000" />
+
+  <!-- Focus brackets (corners) -->
+  <path d="M 280 280 L 340 280 L 340 340" fill="none" stroke="#ff3b30" stroke-width="16" stroke-linecap="round" />
+  <path d="M 684 280 L 744 280 L 744 340" fill="none" stroke="#ff3b30" stroke-width="16" stroke-linecap="round" />
+  <path d="M 280 744 L 340 744 L 340 684" fill="none" stroke="#ff3b30" stroke-width="16" stroke-linecap="round" />
+  <path d="M 684 744 L 744 744 L 744 684" fill="none" stroke="#ff3b30" stroke-width="16" stroke-linecap="round" />
+
+  <!-- "R8" text -->
+  <text x="512" y="640" font-family="Helvetica Neue, Arial, sans-serif" font-size="56" font-weight="bold" fill="#ffffff" text-anchor="middle">R8</text>
+</svg>
