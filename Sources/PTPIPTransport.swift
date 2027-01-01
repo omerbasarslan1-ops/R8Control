@@ -64,12 +64,7 @@ final class PTPIPTransport: USBTransport {
         let tx = command.le32(8)
         pending = (tx, completion)
         incoming = Data()
-        var request = Data()
-        request.appendLE(outData == nil ? 1 : 2)
-        request.appendLE16(command.le16(6))
-        request.appendLE(tx)
-        request.append(Data(command.dropFirst(12)))
-        write(c, 6, request)
+        write(c, 6, PTPIPPacket.operationRequest(command, hasDataOut: outData != nil))
         if let out = outData {
             var start = Data()
             start.appendLE(tx)
@@ -84,7 +79,11 @@ final class PTPIPTransport: USBTransport {
     }
 
     private func open(_ channel: String, gen: Int, _ then: @escaping (NWConnection) -> Void) -> NWConnection {
-        let c = NWConnection(host: NWEndpoint.Host(host), port: 15740, using: .tcp)
+        // A camera access point has no internet, so keep iOS from trying cellular.
+        // (Prohibit rather than require Wi-Fi: the phone's own hotspot must still work.)
+        let parameters = NWParameters.tcp
+        parameters.prohibitedInterfaceTypes = [.cellular]
+        let c = NWConnection(host: NWEndpoint.Host(host), port: 15740, using: parameters)
         c.stateUpdateHandler = { [weak self] state in
             guard let self = self, self.generation == gen, !self.closed else { return }
             switch state {
@@ -93,6 +92,12 @@ final class PTPIPTransport: USBTransport {
                 then(c)
             case .waiting(let error):
                 DebugLog.shared.add("PTP/IP: waiting (\(error.localizedDescription)). Check Local Network permission and the IP")
+                // Nothing retries on its own after a refusal or the permission prompt.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self, weak c] in
+                    guard let self = self, self.generation == gen, !self.closed,
+                          let c = c, case .waiting = c.state else { return }
+                    c.restart()
+                }
             case .failed(let error):
                 self.fail(error.localizedDescription)
             default:
@@ -111,11 +116,7 @@ final class PTPIPTransport: USBTransport {
     }
 
     private func write(_ c: NWConnection, _ type: UInt32, _ body: Data) {
-        var packet = Data()
-        packet.appendLE(UInt32(8 + body.count))
-        packet.appendLE(type)
-        packet.append(body)
-        c.send(content: packet, completion: .contentProcessed { [weak self] error in
+        c.send(content: PTPIPPacket.frame(type, body), completion: .contentProcessed { [weak self] error in
             if let error = error, let self = self, !self.closed { self.fail(error.localizedDescription) }
         })
     }
@@ -227,12 +228,7 @@ final class PTPIPTransport: USBTransport {
                 self.pending = nil
                 self.incoming = Data()
                 p.done(Data(), Data(), NSError(domain: "PTPIP", code: 3, userInfo: [NSLocalizedDescriptionKey: "Transaction cancelled"]))
-            } else if type == 7, body.count >= 6, let p = self.pending, body.le32(2) == p.tx {
-                var response = Data()
-                response.appendLE(12)
-                response.appendLE16(3)
-                response.appendLE16(body.le16(0))
-                response.appendLE(p.tx)
+            } else if type == 7, let p = self.pending, let response = PTPIPPacket.response(from: body, transaction: p.tx) {
                 let data = self.incoming
                 self.incoming = Data()
                 self.pending = nil

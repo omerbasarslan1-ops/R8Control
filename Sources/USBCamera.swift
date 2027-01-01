@@ -341,7 +341,7 @@ final class USBCamera: Camera {
         testing = false
         extendedEOSDiscoveryRequested = false
         cardTransferActive = false
-        afActive = false
+        afGate.reset()
     }
 
     func pauseLiveView() { liveViewPaused = true }
@@ -534,11 +534,11 @@ final class USBCamera: Camera {
 
     /// 50p and faster movie formats always run the monitor at 45 Hz, whatever the setting says.
     var requires45: Bool {
-        return !isStills && (VideoFormatHelper.parse(videoFormat).fpsValue ?? 0) >= 50
+        return LiveViewPolicy.requiresTop(isStills: isStills, fps: VideoFormatHelper.parse(videoFormat).fpsValue)
     }
     private var targetRate: Double {
-        if cardTransferActive { return 8 }
-        return requires45 || USBCamera.prefers45 ? 45 : 30
+        return LiveViewPolicy.rate(prefersTop: USBCamera.prefers45, requiresTop: requires45,
+                                   transferring: cardTransferActive)
     }
 
     private func nextFrame() {
@@ -831,31 +831,23 @@ final class USBCamera: Camera {
         }
     }
 
-    /// The R8 answers DeviceBusy to a record command while AF is still being driven,
-    /// so every AF drive goes through these two and record can release it first.
-    private var afGeneration = 0
-    private var afActive = false
+    /// Every AF drive goes through these two so record can release it first.
+    private var afGate = AFGate()
 
     private func driveAF(for hold: TimeInterval) {
         guard !criticalInFlight else { return } // a record or photo command is on its way
-        afGeneration += 1
-        let generation = afGeneration
-        afActive = true
+        let drive = afGate.begin()
         send(Op.doAF, highPriority: true, retries: 2)
         DispatchQueue.main.asyncAfter(deadline: .now() + hold) { [weak self] in
-            if self?.afGeneration == generation { self?.releaseAF() }
+            if self?.afGate.expire(drive) == true { self?.cancelAF() }
         }
     }
 
-    private func releaseAF() {
-        guard afActive else { return }
-        afActive = false
-        send(Op.cancelAF, highPriority: true, retries: 2)
-    }
+    private func cancelAF() { send(Op.cancelAF, highPriority: true, retries: 2) }
 
     func setRecording(_ on: Bool) {
         guard !cardTransferBlocksControl("Recording control") else { return }
-        releaseAF()
+        if afGate.release() { cancelAF() }
         criticalInFlight = true
         let startBlock: () -> Void = { [weak self] in
             guard let self = self else { return }
