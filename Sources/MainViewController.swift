@@ -44,6 +44,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     private enum HUDMode: Int { case normal, sidePanels, cleanFeed }
     private var hudMode: HUDMode = .normal
     private let hud = HUDControls(frame: .zero)
+    private let connectView = ConnectView(frame: .zero)
     private let toast = UILabel()
     private let lutSplitLine = UIView()
     private let hapticDial = HapticDialOverlay(frame: .zero)
@@ -171,6 +172,11 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         lutSplitLine.isHidden = true
         lutSplitLine.isUserInteractionEnabled = false
         stage.addSubview(lutSplitLine)
+        connectView.isHidden = true
+        connectView.alpha = 0
+        connectView.onOther = { [weak self] in self?.chooseConnection() }
+        connectView.onDemo = { [weak self] in self?.use(DemoCamera()) }
+        stage.addSubview(connectView)
         wireHUD()
         view.addSubview(hud)
         toast.font = UIFont.systemFont(ofSize: 12, weight: .bold)
@@ -213,7 +219,8 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         ExternalMonitor.shared.start()
 
         clock = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
-        use(DemoCamera())
+        // Go straight to USB; iOS older than 15.2 has no PTP access, so it starts in Demo.
+        if #available(iOS 15.2, *) { use(USBCamera()) } else { use(DemoCamera()) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
             if let s = self { UpdateChecker.check(from: s, silent: true) }
         }
@@ -291,6 +298,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
             recordButton,
             ActionButton("PHOTO") { [weak self] in
                 self?.haptic.impactOccurred()
+                self?.flashShutter()
                 self?.camera?.takePhoto()
             },
             ActionButton("VIDEO\nFORMAT") { [weak self] in self?.presentVideoFormatSheet() },
@@ -638,6 +646,9 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         rebuildPicker()
         camera = next
         next.delegate = self
+        picture.image = nil
+        connectView.detail = "Switch it on and use the USB cable. Connecting is automatic."
+        connectView.setShown(next is USBCamera)
         next.connect()
         camZoom = 1
         refreshHUDRailLabels()
@@ -710,7 +721,15 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     }
 
     // MARK: CameraDelegate
+    func cameraLinkLost() {
+        Haptics.warning()
+        waitingFrame = nil
+        picture.image = nil
+        connectView.setShown(true)
+    }
+
     func cameraStatus(_ text: String) {
+        if !connectView.isHidden { connectView.detail = text }
         status.text = text
         if hudMode == .sidePanels { showToast(text) }
     }
@@ -751,6 +770,14 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
             return
         }
         usb.setVideoFormat(index)
+    }
+
+    private func flashShutter() {
+        let flash = UIView(frame: stage.bounds)
+        flash.backgroundColor = .white
+        flash.isUserInteractionEnabled = false
+        stage.addSubview(flash)
+        UIView.animate(withDuration: 0.25, animations: { flash.alpha = 0 }) { _ in flash.removeFromSuperview() }
     }
 
     private func showToast(_ text: String) {
@@ -887,6 +914,10 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
                     if let next = self.waitingFrame { self.waitingFrame = nil; self.cameraFrame(next) }
                 }
                 guard let original = source, let r = result else { return }
+                if !self.connectView.isHidden && self.connectView.alpha == 1 {
+                    self.connectView.setShown(false)
+                    Haptics.success()
+                }
                 self.frames += 1
                 self.lastImage = original
                 self.recorder.append(original)
@@ -1122,6 +1153,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         waveform.frame = CGRect(x: video.maxX - waveW - 8, y: video.minY + 8, width: waveW, height: waveH)
         vectorscopeView.frame = CGRect(x: video.maxX - vecSize - 8, y: max(video.minY + 8, video.maxY - vecSize - 8), width: vecSize, height: vecSize)
         audioVU.frame = CGRect(x: video.minX + 8, y: max(video.minY + 8, video.maxY - vuH - 8), width: vuW, height: vuH)
+        connectView.frame = pictureLayoutRect
         layoutPicture()
         // In Live Feed mode the preview frame is flush against the notch-side REC/SET
         // rail and the opposite 2x6 controls rail; no controls are placed over the image.
@@ -1204,6 +1236,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
                                    bounds.width, bounds.height, displayPoint.x, displayPoint.y,
                                    sensorPoint.x, sensorPoint.y))
         focusReticle.show(at: ptInStage)
+        Haptics.tap()
         camera?.autofocus(at: sensorPoint)
     }
 
@@ -1241,6 +1274,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
             self.cleanBottomBar.isHidden = !showClean
             self.rebuildPicker()
         }
+        if showHUD { hud.layoutIfNeeded(); hud.animateIn() }
         if showRails { status.text = "Live Feed — REC/SET left, camera controls right" }
     }
 
@@ -1669,7 +1703,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
             guard let self = self else { return }
             UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
             if self.recording || !self.lastStills { self.camera?.setRecording(!self.recording) }
-            else { self.camera?.takePhoto() }
+            else { self.flashShutter(); self.camera?.takePhoto() }
         }
         hud.onKey = { [weak self] key, view in
             guard let self = self else { return }

@@ -59,3 +59,10 @@ enum R8Theme {
         return v
     }
 }
+
+/// One place for the app's non-button vibrations (keys already tap on press).
+enum Haptics {
+    static func tap() { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+    static func success() { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+    static func warning() { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
+}

@@ -226,6 +226,7 @@ final class USBCamera: Camera {
             guard let self = self else { return }
             self.resetState()
             self.delegate?.cameraRecording(false)
+            self.delegate?.cameraLinkLost()
             self.delegate?.cameraStatus(reason)
         }
         usb.start()
@@ -303,7 +304,11 @@ final class USBCamera: Camera {
         send(0x9127, [code], retries: 3) { [weak self] _, result in
             guard let self = self, self.running else { return }
             DebugLog.shared.add(String(format: "EOS DESC %@ 0x%04X -> %@", name, code, PTPCode.describe(result)))
-            if index + 1 < properties.count {
+            // Still busy after all retries means the camera will not answer the rest either.
+            if result == PTPCode.deviceBusy {
+                DebugLog.shared.add("EOS scan stopped: camera busy, live view resumed")
+            }
+            if result != PTPCode.deviceBusy && index + 1 < properties.count {
                 // Give the R8 a quiet interval between descriptor transactions.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.30) {
                     self.requestExtendedEOSProperty(properties, index: index + 1)
@@ -314,7 +319,7 @@ final class USBCamera: Camera {
                 self.pollEvents()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                     self.resumeLiveView()
-                    self.delegate?.cameraStatus("EOS scan complete — available controls are in Settings")
+                    self.delegate?.cameraStatus(result == PTPCode.deviceBusy ? "EOS scan stopped: camera busy" : "EOS scan complete — available controls are in Settings")
                 }
             }
         }
@@ -336,6 +341,7 @@ final class USBCamera: Camera {
         testing = false
         extendedEOSDiscoveryRequested = false
         cardTransferActive = false
+        afActive = false
     }
 
     func pauseLiveView() { liveViewPaused = true }
@@ -825,8 +831,31 @@ final class USBCamera: Camera {
         }
     }
 
+    /// The R8 answers DeviceBusy to a record command while AF is still being driven,
+    /// so every AF drive goes through these two and record can release it first.
+    private var afGeneration = 0
+    private var afActive = false
+
+    private func driveAF(for hold: TimeInterval) {
+        guard !criticalInFlight else { return } // a record or photo command is on its way
+        afGeneration += 1
+        let generation = afGeneration
+        afActive = true
+        send(Op.doAF, highPriority: true, retries: 2)
+        DispatchQueue.main.asyncAfter(deadline: .now() + hold) { [weak self] in
+            if self?.afGeneration == generation { self?.releaseAF() }
+        }
+    }
+
+    private func releaseAF() {
+        guard afActive else { return }
+        afActive = false
+        send(Op.cancelAF, highPriority: true, retries: 2)
+    }
+
     func setRecording(_ on: Bool) {
         guard !cardTransferBlocksControl("Recording control") else { return }
+        releaseAF()
         criticalInFlight = true
         let startBlock: () -> Void = { [weak self] in
             guard let self = self else { return }
@@ -879,8 +908,7 @@ final class USBCamera: Camera {
 
     func autofocus() {
         guard !cardTransferBlocksControl("Autofocus") else { return }
-        send(Op.doAF, highPriority: true, retries: 2)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in self?.send(Op.cancelAF, highPriority: true) }
+        driveAF(for: 0.9)
     }
 
     func autofocus(at point: CGPoint) {
@@ -903,12 +931,10 @@ final class USBCamera: Camera {
                         self?.delegate?.cameraStatus("Camera refused tap position: \(PTPCode.describe(code2)). Try 1-point AF")
                         return
                     }
-                    self?.send(Op.doAF, highPriority: true, retries: 2)
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.85) { [weak self] in self?.send(Op.cancelAF, highPriority: true) }
+                    self?.driveAF(for: 0.85)
                 }
             } else {
-                self.send(Op.doAF, highPriority: true, retries: 2)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.85) { [weak self] in self?.send(Op.cancelAF, highPriority: true) }
+                self.driveAF(for: 0.85)
             }
         }
     }

@@ -813,3 +813,74 @@ final class AudioVUMeterView: UIView {
         return R8Theme.okGreen.withAlphaComponent(0.95)
     }
 }
+
+/// Shown over the black preview until the first USB frame arrives.
+final class ConnectView: UIView {
+    var onOther: (() -> Void)?
+    var onDemo: (() -> Void)?
+    var detail: String = "" { didSet { detailLabel.text = detail } }
+
+    private let ring = UIView()
+    private let dot = UIView()
+    private let titleLabel = UILabel()
+    private let detailLabel = UILabel()
+    private lazy var other = ActionButton("OTHER") { [weak self] in self?.onOther?() }
+    private lazy var demo = ActionButton("DEMO") { [weak self] in self?.onDemo?() }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = R8Theme.canvas
+        ring.layer.borderWidth = 2
+        ring.layer.borderColor = R8Theme.amber.cgColor
+        dot.backgroundColor = R8Theme.amber
+        titleLabel.text = "Plug in your R8"
+        titleLabel.font = UIFont.systemFont(ofSize: 20, weight: .bold)
+        titleLabel.textColor = R8Theme.textPrimary
+        detailLabel.font = UIFont.systemFont(ofSize: 12, weight: .semibold)
+        detailLabel.textColor = R8Theme.textSecondary
+        detailLabel.numberOfLines = 2
+        [titleLabel, detailLabel].forEach { $0.textAlignment = .center }
+        [ring, dot, titleLabel, detailLabel, other, demo].forEach { addSubview($0) }
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let mid = bounds.midX
+        let top = max(8, bounds.midY - 100)
+        ring.bounds = CGRect(x: 0, y: 0, width: 56, height: 56)
+        ring.center = CGPoint(x: mid, y: top + 30)
+        ring.layer.cornerRadius = 28
+        dot.frame = CGRect(x: mid - 7, y: top + 23, width: 14, height: 14)
+        dot.layer.cornerRadius = 7
+        titleLabel.frame = CGRect(x: 12, y: top + 72, width: bounds.width - 24, height: 26)
+        detailLabel.frame = CGRect(x: 12, y: top + 100, width: bounds.width - 24, height: 34)
+        other.frame = CGRect(x: mid - 104, y: top + 144, width: 100, height: 40)
+        demo.frame = CGRect(x: mid + 4, y: top + 144, width: 100, height: 40)
+        pulse()
+    }
+
+    private func pulse() {
+        guard ring.layer.animation(forKey: "pulse") == nil, !UIAccessibility.isReduceMotionEnabled else { return }
+        let scale = CABasicAnimation(keyPath: "transform.scale")
+        scale.fromValue = 0.6; scale.toValue = 1.35
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 1; fade.toValue = 0
+        let group = CAAnimationGroup()
+        group.animations = [scale, fade]
+        group.duration = 1.4
+        group.repeatCount = .infinity
+        group.isRemovedOnCompletion = false // survives a trip to the background
+        ring.layer.add(group, forKey: "pulse")
+    }
+
+    func setShown(_ shown: Bool) {
+        guard shown == isHidden else { return }
+        if shown { isHidden = false; setNeedsLayout() }
+        UIView.animate(withDuration: 0.3, delay: 0, options: [.beginFromCurrentState], animations: {
+            self.alpha = shown ? 1 : 0
+        }) { done in
+            if done && !shown { self.isHidden = true }
+        }
+    }
+}

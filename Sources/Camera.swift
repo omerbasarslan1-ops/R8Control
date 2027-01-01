@@ -80,7 +80,13 @@ struct CameraTelemetry {
     var overheatWarning: Bool = false
 }
 
+extension CameraDelegate {
+    func cameraLinkLost() {}
+}
+
 protocol CameraDelegate: AnyObject {
+    /// The cable or connection dropped; the camera object keeps waiting for it to return.
+    func cameraLinkLost()
     func cameraStatus(_ text: String)
     func cameraFrame(_ jpeg: Data)
     func cameraSetting(_ setting: Setting, _ state: SettingState)

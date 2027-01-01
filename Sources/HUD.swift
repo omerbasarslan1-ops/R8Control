@@ -67,6 +67,7 @@ final class HUDControls: UIView {
     private let modeHaptic = UIImpactFeedbackGenerator(style: .heavy)
     private let recHaptic = UINotificationFeedbackGenerator()
     private let recordingBar = UIView()
+    private let panel = UIView()
 
     // Keep the notch rail narrow so the live image starts close to the notch's inner edge.
     var mainSideWidth: CGFloat { return isPad ? 108 : 68 }
@@ -97,6 +98,11 @@ final class HUDControls: UIView {
         mainButton.setTitleColor(R8Theme.textPrimary, for: .normal)
         setButton.setTitleColor(R8Theme.textPrimary, for: .normal)
 
+        panel.isUserInteractionEnabled = false
+        panel.backgroundColor = R8Theme.borderStrong
+        panel.layer.cornerRadius = 15
+        panel.isHidden = true
+        addSubview(panel)
         addSubview(mainButton)
         addSubview(recordInfo)
         addSubview(setButton)
@@ -170,7 +176,12 @@ final class HUDControls: UIView {
         let value = controlValues[key] ?? "--"
         let title = compactControls ? "\(key.compactTitle) \(value)" : "\(key.title)\n\(value)"
         if button.title(for: .normal) != title {
-            button.setTitle(title, for: .normal)
+            if window != nil && !isHidden {
+                UIView.transition(with: button, duration: 0.18, options: [.transitionCrossDissolve, .allowUserInteraction],
+                                  animations: { button.setTitle(title, for: .normal) }, completion: nil)
+            } else {
+                button.setTitle(title, for: .normal)
+            }
         }
         button.titleLabel?.numberOfLines = compactControls ? 1 : 2
         button.titleLabel?.font = UIFont(name: "Menlo-Bold", size: compactControls ? 7.4 : 8.5)
@@ -207,6 +218,12 @@ final class HUDControls: UIView {
         guard modeChanged && !isHidden else { layoutIfNeeded(); return }
         modeHaptic.impactOccurred()
         layoutIfNeeded()
+        animateIn()
+    }
+
+    /// Keys settle into place one after another.
+    func animateIn() {
+        guard !UIAccessibility.isReduceMotionEnabled else { return }
         for (index, button) in ([mainButton, setButton] + visibleKeys.compactMap { keys[$0] }).enumerated() {
             button.alpha = 0
             button.transform = CGAffineTransform(scaleX: 0.92, y: 0.92)
@@ -216,6 +233,26 @@ final class HUDControls: UIView {
                 button.alpha = 1
                 button.transform = .identity
             }, completion: nil)
+        }
+    }
+
+    /// Segmented keys share one panel: hairline gaps, only the outer corners rounded.
+    /// Otherwise each key is its own cap, as the iPad and portrait layouts expect.
+    private func styleKeys(segmented: Bool) {
+        panel.isHidden = !segmented
+        let shown = visibleKeys
+        for (key, button) in keys {
+            var corners: CACornerMask = [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
+            if segmented, let i = shown.firstIndex(of: key) {
+                corners = []
+                if i == 0 { corners.insert(.layerMinXMinYCorner) }
+                if i == 1 { corners.insert(.layerMaxXMinYCorner) }
+                if i == (shown.count - 1) / 2 * 2 { corners.insert(.layerMinXMaxYCorner) }
+                if i == shown.count - 1 { corners.insert(.layerMaxXMaxYCorner) }
+            }
+            button.layer.maskedCorners = corners
+            button.layer.cornerRadius = segmented ? (corners.isEmpty ? 0 : 14) : 5
+            button.layer.borderWidth = segmented ? 0 : 1
         }
     }
 
@@ -244,7 +281,13 @@ final class HUDControls: UIView {
             && max(leftWidth, rightWidth) >= 58
             && (leftWidth + rightWidth) >= (topHeight + bottomHeight)
 
-        if landscape && !isPad {
+        let notchLayout = landscape && !isPad
+        styleKeys(segmented: notchLayout)
+        if !notchLayout {
+            mainButton.layer.cornerRadius = 6
+            setButton.layer.cornerRadius = 6
+        }
+        if notchLayout {
             compactControls = false
             for key in Key.allCases {
                 if let button = keys[key] { updateTitle(for: key, button: button) }
@@ -258,13 +301,17 @@ final class HUDControls: UIView {
             place(mainButton, CGRect(x: buttonX, y: 22, width: size, height: size))
             place(recordInfo, CGRect(x: buttonX, y: 24 + size, width: size, height: 38))
             place(setButton, CGRect(x: buttonX, y: bounds.maxY - 22 - size, width: size, height: size))
+            // Round like a camera's buttons; REC squares off while rolling.
+            setButton.layer.cornerRadius = size / 2
+            mainButton.layer.cornerRadius = recording ? 10 : size / 2
+            mainButton.layer.borderColor = (stills ? R8Theme.borderStrong : R8Theme.tallyRed).cgColor
 
             // Everything else goes 2x6 in the space opposite the notch. A very wide picture
             // leaves little room, so the grid keeps a usable width and overlaps its edge.
             let free = notchLeft ? bounds.maxX - preview.maxX : preview.minX
             let width = max(96, free - 16)
             let x = notchLeft ? bounds.maxX - 12 - width : 12
-            let gapX: CGFloat = 4, gapY: CGFloat = 5
+            let gapX: CGFloat = 1, gapY: CGFloat = 1
             let cellWidth = (width - gapX) / 2
             let cellHeight = min(58, (bounds.height - 24 - gapY * 5) / 6)
             let top = (bounds.height - cellHeight * 6 - gapY * 5) / 2
@@ -272,8 +319,11 @@ final class HUDControls: UIView {
                 guard let button = keys[key] else { continue }
                 place(button, CGRect(x: x + CGFloat(index % 2) * (cellWidth + gapX),
                                      y: top + CGFloat(index / 2) * (cellHeight + gapY),
-                                     width: cellWidth, height: cellHeight))
+                                     width: index % 2 == 0 && index == visibleKeys.count - 1 ? width : cellWidth,
+                                     height: cellHeight))
             }
+            let rows = CGFloat((visibleKeys.count + 1) / 2)
+            panel.frame = CGRect(x: x, y: top, width: width, height: rows * (cellHeight + gapY) - gapY).insetBy(dx: -1, dy: -1)
         } else if useSideBars {
             let leftBar = CGRect(x: safe.minX, y: safe.minY, width: leftWidth, height: safe.height)
             let rightBar = CGRect(x: preview.maxX, y: safe.minY, width: rightWidth, height: safe.height)

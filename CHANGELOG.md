@@ -1,3 +1,8 @@
+## Unreleased (hud-mode)
+- USB connects by itself at launch; waiting screen with Other and Demo.
+- REC releases autofocus first; the EOS descriptor scan stops when the camera is busy.
+- New iPhone HUD look, more motion and vibration, shutter flash.
+
 ## 1.02 (edge-to-edge Movie Live Feed canvas around the notch)
 - Live Feed Movie uses the complete device display bounds for its stage canvas, including the iPhone 13 notch and rounded-corner area. The camera source remains aspect-fitted; no forced 20:9 crop or stretch is applied.
 - Portrait mode uses the natural top/bottom letterbox bands for REC/SET and settings. Landscape uses natural side gutters when wide enough, otherwise dedicated side rails keep controls off the image. All controls remain inside the safe area.

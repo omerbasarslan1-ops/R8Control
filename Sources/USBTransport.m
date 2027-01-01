@@ -13,6 +13,7 @@
 @property (nonatomic, assign, readwrite) BOOL catalogReady;
 @property (nonatomic, assign) BOOL notifyPending;
 @property (nonatomic, assign) NSInteger activeThumbs;
+@property (nonatomic, assign) NSInteger openRetries;
 @end
 
 @implementation USBTransport
@@ -32,6 +33,7 @@
 
 - (void)start {
     self.catalogReady = NO;
+    self.openRetries = 0;
     self.browser = [[ICDeviceBrowser alloc] init];
     self.browser.delegate = self;
     self.browser.browsedDeviceTypeMask = (ICDeviceTypeMask)(ICDeviceTypeMaskCamera | ICDeviceLocationTypeMaskLocal);
@@ -286,7 +288,15 @@
     dispatch_async(dispatch_get_main_queue(), ^{
         if (error) {
             if (self.onLost) self.onLost(error.localizedDescription);
+            ICCameraDevice *camera = self.camera;
+            if (camera && camera == device && self.openRetries < 5) {
+                self.openRetries += 1;
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    if (self.camera == camera) [camera requestOpenSession];
+                });
+            }
         } else if (self.onReady) {
+            self.openRetries = 0;
             self.onReady(device.name ?: @"Canon");
         }
     });
