@@ -242,7 +242,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         #endif
         if #available(iOS 15.2, *), !demoShot { use(USBCamera()) } else { use(DemoCamera()) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
-            if let s = self { UpdateChecker.check(from: s, silent: true) }
+            if let s = self, !s.demoShot { UpdateChecker.check(from: s, silent: true) }
         }
     }
 

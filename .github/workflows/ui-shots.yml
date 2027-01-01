@@ -32,12 +32,12 @@ jobs:
             xcrun simctl install "$udid" build/Build/Products/Debug-iphonesimulator/R8Control.app
             for hud in 0 1 2; do
               xcrun simctl launch --terminate-running-process --console-pty "$udid" com.omer.r8control -r8.uiDemo YES -r8.uiHUD $hud > "shots/$name-hud$hud.log" 2>&1 &
-              sleep 15
+              sleep 25
               xcrun simctl io "$udid" screenshot "shots/$name-hud$hud.png"
             done
             # Normal launch (no demo): the USB path and the waiting screen.
             xcrun simctl launch --terminate-running-process --console-pty "$udid" com.omer.r8control > "shots/$name-connect.log" 2>&1 &
-            sleep 15
+            sleep 25
             xcrun simctl io "$udid" screenshot "shots/$name-connect.png"
             xcrun simctl shutdown "$udid"
           done
