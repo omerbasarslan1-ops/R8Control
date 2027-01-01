@@ -158,6 +158,7 @@ extension MainViewController {
             }
             camZoom = 1
             hapticDial.dismissSelf()
+            view.setNeedsLayout()
         }
         let elapsed = recordStart.map { max(0, Int(Date().timeIntervalSince($0))) } ?? 0
         hud.update(stills: stills, recording: recording,

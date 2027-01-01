@@ -147,22 +147,31 @@ final class HUDControls: UIView {
         return hit === self ? nil : hit
     }
 
+    private var isNotchHUD: Bool {
+        let safe = bounds.inset(by: parentSafeInsets)
+        return !isPad && !stills && safe.width > safe.height
+    }
+
     private var visibleKeys: [Key] {
         if stills {
             var result: [Key] = [.shutter, .iris, .iso, .wb]
             if showKelvin { result.append(.kelvin) }
-            result += [.shutterType, .drive, .zoom, .lut, .quality, .system, .liveRate]
+            result += [.shutterType, .drive, .zoom, .lut, .quality, .system]
             return result
         }
         var result: [Key] = [.resolution, .rate, .shutter, .iris, .iso, .wb]
         if showKelvin { result.append(.kelvin) }
-        result += [.zoom, .lut, .quality, .system, .liveRate]
+        result += [.zoom, .lut, .quality, .system]
+        if isNotchHUD { result.append(.liveRate) }
         return result
     }
 
     private func applyVisibility() {
         let visible = Set(visibleKeys)
-        for (key, button) in keys { button.isHidden = !visible.contains(key) }
+        for (key, button) in keys {
+            let hide = !visible.contains(key)
+            if button.isHidden != hide { button.isHidden = hide }
+        }
     }
 
     func setValue(_ key: Key, _ value: String, on: Bool = false) {
@@ -281,7 +290,8 @@ final class HUDControls: UIView {
             && max(leftWidth, rightWidth) >= 58
             && (leftWidth + rightWidth) >= (topHeight + bottomHeight)
 
-        let notchLayout = landscape && !isPad
+        let notchLayout = isNotchHUD
+        applyVisibility()
         styleKeys(segmented: notchLayout)
         if !notchLayout {
             mainButton.layer.cornerRadius = 6

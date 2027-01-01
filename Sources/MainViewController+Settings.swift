@@ -37,6 +37,7 @@ extension MainViewController {
     }
 
     func settingsSections() -> [SettingsSection] {
+        let forced45 = (camera as? USBCamera)?.requires45 ?? false
         func camRow(_ s: Setting, _ name: String, _ hint: String) -> SettingsRow {
             let state = states[s]
             let options = state?.options ?? []
@@ -145,7 +146,8 @@ extension MainViewController {
             SettingsSection(title: "Video & Monitor", rows: [
                 open("Video Format / FPS / IS", "Select 4K or FHD, frame rate, Movie Digital IS and 180° shutter") { $0.presentVideoFormatSheet() },
                 SettingsRow(title: "Live View Poll Rate", hint: "45 Hz by default, 30 Hz on low-memory hardware. 50p and faster always use 45 Hz.",
-                            value: USBCamera.prefers45 ? "45 Hz" : "30 Hz", locked: nil) { _, _ in
+                            value: forced45 || USBCamera.prefers45 ? "45 Hz" : "30 Hz",
+                            locked: forced45 ? "Locked to 45 Hz for 50p and faster" : nil) { _, _ in
                     USBCamera.prefers45.toggle()
                     DebugLog.shared.add("Live view poll \(USBCamera.prefers45 ? 45 : 30) Hz")
                 },

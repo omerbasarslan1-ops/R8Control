@@ -571,7 +571,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
 
         let video: CGRect
         var movieUsesNaturalGutters = false
-        let notchHUD = hudMode == .sidePanels && landscape && !isPad
+        let notchHUD = hudMode == .sidePanels && landscape && !isPad && !lastStills
         if notchHUD {
             // Same size as Clean Feed (aspect-fit in the whole screen), pushed against the notch
             // so all the spare width ends up on the opposite side for the controls.
@@ -652,7 +652,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
 
         picker.frame = CGRect(x: settingsBar.frame.minX, y: settingsBar.frame.minY - (isPad ? 50 : 44),
                               width: settingsBar.frame.width, height: isPad ? 44 : 38)
-        let edgeToEdgeMovieHUD = hudMode == .sidePanels && (!lastStills || notchHUD)
+        let edgeToEdgeMovieHUD = hudMode == .sidePanels && !lastStills
         // Use the native screen bounds (iPhone 13 is approximately 19.5:9), including
         // the notch. Keep the actual camera image in its own safe, aspect-fit rectangle.
         stage.frame = edgeToEdgeMovieHUD ? view.bounds : video
