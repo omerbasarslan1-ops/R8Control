@@ -322,13 +322,13 @@ final class HUDControls: UIView {
             // REC and SET are tabs that fill the screen corners on the notch side. The screen's own
             // curve rounds the outer corner, so only the inward one is rounded here.
             let strip = notchLeft ? preview.minX : bounds.maxX - preview.maxX
-            let width = min(64, max(48, strip))
-            let tabX = notchLeft ? 0 : bounds.maxX - width
+            let tabWidth = min(64, max(48, strip))
+            let tabX = notchLeft ? 0 : bounds.maxX - tabWidth
             let height: CGFloat = 66
-            place(mainButton, CGRect(x: tabX, y: 0, width: width, height: height))
-            place(recordInfo, CGRect(x: tabX, y: height + 4, width: width, height: 38))
-            place(buildLabel, CGRect(x: tabX, y: bounds.maxY - height - 34, width: width, height: 28))
-            place(setButton, CGRect(x: tabX, y: bounds.maxY - height, width: width, height: height))
+            place(mainButton, CGRect(x: tabX, y: 0, width: tabWidth, height: height))
+            place(recordInfo, CGRect(x: tabX, y: height + 4, width: tabWidth, height: 38))
+            place(buildLabel, CGRect(x: tabX, y: bounds.maxY - height - 34, width: tabWidth, height: 28))
+            place(setButton, CGRect(x: tabX, y: bounds.maxY - height, width: tabWidth, height: height))
             mainButton.layer.maskedCorners = notchLeft ? .layerMaxXMaxYCorner : .layerMinXMaxYCorner
             setButton.layer.maskedCorners = notchLeft ? .layerMaxXMinYCorner : .layerMinXMinYCorner
             // Push the words inward, away from the curved corner.
