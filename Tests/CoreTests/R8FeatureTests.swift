@@ -138,8 +138,18 @@ final class R8FeatureTests: XCTestCase {
         var guardSM = ExportGuard()
         guardSM.recordingStarted(activeClipName: "MVI_0123.MP4")
 
-        XCTAssertEqual(guardSM.canExport(clipName: "MVI_0123.MP4"), .failure(.activeClipUnfinished("MVI_0123.MP4")))
-        XCTAssertEqual(guardSM.canExport(clipName: "MVI_0122.MP4"), .failure(.cameraRecordingInProgress))
+        switch guardSM.canExport(clipName: "MVI_0123.MP4") {
+        case .failure(.activeClipUnfinished("MVI_0123.MP4")):
+            break
+        default:
+            XCTFail("Expected activeClipUnfinished for MVI_0123.MP4")
+        }
+        switch guardSM.canExport(clipName: "MVI_0122.MP4") {
+        case .failure(.cameraRecordingInProgress):
+            break
+        default:
+            XCTFail("Expected cameraRecordingInProgress for MVI_0122.MP4")
+        }
 
         guardSM.recordingStopped()
         guard case .success(let poll) = guardSM.beginExport(clipName: "MVI_0123.MP4") else {
@@ -149,11 +159,15 @@ final class R8FeatureTests: XCTestCase {
         XCTAssertTrue(guardSM.isLiveViewSuspended)
 
         XCTAssertEqual(guardSM.markAwaitingCompletion(), .success(ExportGuardPollConfig(pollingHz: 8)))
-        XCTAssertEqual(guardSM.finishExport(), .success(()))
+        if case .failure(let error) = guardSM.finishExport() {
+            return XCTFail("Expected finishExport success, got \(error)")
+        }
         XCTAssertEqual(guardSM.state, .restoringLiveView)
         XCTAssertEqual(guardSM.currentPollingConfig.pollingHz, 0)
 
-        XCTAssertEqual(guardSM.liveViewResumed(), .success(()))
+        if case .failure(let error) = guardSM.liveViewResumed() {
+            return XCTFail("Expected liveViewResumed success, got \(error)")
+        }
         XCTAssertEqual(guardSM.state, .idle)
         XCTAssertFalse(guardSM.isLiveViewSuspended)
     }
