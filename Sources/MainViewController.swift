@@ -110,6 +110,11 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     var focusPullTimer: Timer?
 
     override var prefersStatusBarHidden: Bool { return true }
+    #if targetEnvironment(simulator)
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
+        return UserDefaults.standard.bool(forKey: "r8.uiDemo") ? .landscapeRight : .allButUpsideDown
+    }
+    #endif
     override var prefersHomeIndicatorAutoHidden: Bool { return hudMode != .normal }
     override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge { return [.bottom, .top] }
 
@@ -221,6 +226,15 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         clock = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
         // Go straight to USB; iOS older than 15.2 has no PTP access, so it starts in Demo.
         if #available(iOS 15.2, *) { use(USBCamera()) } else { use(DemoCamera()) }
+        #if targetEnvironment(simulator)
+        // CI screenshots (.github/workflows/ui-shots.yml): demo picture, chosen HUD.
+        if UserDefaults.standard.bool(forKey: "r8.uiDemo") {
+            use(DemoCamera())
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                for _ in 0..<UserDefaults.standard.integer(forKey: "r8.uiHUD") { self?.toggleHUD() }
+            }
+        }
+        #endif
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
             if let s = self { UpdateChecker.check(from: s, silent: true) }
         }

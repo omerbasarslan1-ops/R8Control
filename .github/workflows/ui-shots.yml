@@ -1,0 +1,47 @@
+# Screenshots of the demo UI in the simulator, pushed to the `ui-shots` branch for review.
+name: UI screenshots
+on:
+  push:
+    branches: [hud-mode]
+  workflow_dispatch:
+jobs:
+  shots:
+    runs-on: macos-26
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen && xcodegen generate
+      - name: Build for simulator
+        run: |
+          xcodebuild -project R8Control.xcodeproj -scheme R8Control -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build > build.log 2>&1 \
+            || { grep -E "error:" build.log | sort -u | head -40; exit 1; }
+      - name: Screenshots
+        run: |
+          mkdir shots
+          types=$(xcrun simctl list devicetypes)
+          pick() { for n in "$@"; do id=$(echo "$types" | grep -F "$n (" | head -1 | sed -E 's/.*\((com[^)]*)\)/\1/'); if [ -n "$id" ]; then echo "$id"; return; fi; done; }
+          # iPhone 16e has the iPhone 13's notch and 390x844 screen.
+          for pair in "phone:$(pick 'iPhone 16e' 'iPhone 14' 'iPhone 13')" "pad:$(pick 'iPad mini (A17 Pro)' 'iPad mini (6th generation)')"; do
+            name=${pair%%:*}; type=${pair#*:}
+            udid=$(xcrun simctl create "shot-$name" "$type")
+            xcrun simctl boot "$udid"
+            xcrun simctl bootstatus "$udid" -b
+            xcrun simctl install "$udid" build/Build/Products/Debug-iphonesimulator/R8Control.app
+            for hud in 0 1 2; do
+              xcrun simctl launch --terminate-running-process "$udid" com.omer.r8control -r8.uiDemo YES -r8.uiHUD $hud
+              sleep 12
+              xcrun simctl io "$udid" screenshot "shots/$name-hud$hud.png"
+            done
+            xcrun simctl shutdown "$udid"
+          done
+      - name: Push to ui-shots
+        run: |
+          cd shots
+          git init -q -b ui-shots
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git add . && git commit -qm "Screenshots of ${GITHUB_SHA:0:7}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" ui-shots
