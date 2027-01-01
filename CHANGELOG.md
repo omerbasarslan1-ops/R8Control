@@ -12,6 +12,11 @@
 
 # Changelog
 
+## 1.02 (notch HUD and 45 Hz live view, branch hud-mode)
+- iPhone landscape Live Feed HUD: picture is the Clean Feed size and touches the notch side; REC above and SET below the notch; 2x6 keys opposite, with a new LIVE 45/30 key.
+- 60 Hz poll replaced by 45 Hz, paced against a deadline; forced on for 50p and faster.
+- Needs CI and iPhone 13 / EOS R8 verification.
+
 ## 1.02 (HUD 2 Movie full-height feed and Clean Feed red REC pill)
 - HUD 2 Movie mode fills the available safe-area height between the side rails instead of aspect-fitting the 16:9 image inside a narrower rectangle. The slimmer 56 pt iPhone notch-side rail holds REC/timecode/SET; the opposite 122 pt rail keeps the 2-column × 6-row adjustable controls.
 - The Stills/Photo geometry path is unchanged.

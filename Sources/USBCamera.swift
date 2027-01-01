@@ -96,8 +96,8 @@ final class USBCamera: Camera {
     private var shutterTypeValues: [UInt32] = []
     private var testing = false
     private var modeDirty = false
-    /// Modern devices default to 60 Hz; low-memory legacy devices keep 30 Hz.
-    static var fastLiveView = ProcessInfo.processInfo.physicalMemory > 2_200_000_000 &&
+    /// Modern devices default to 45 Hz; low-memory legacy devices keep 30 Hz.
+    static var prefers45 = ProcessInfo.processInfo.physicalMemory > 2_200_000_000 &&
                               ProcessInfo.processInfo.processorCount > 2
 
     // EOS R8 controls identified in libgphoto2's camera profile.
@@ -524,6 +524,16 @@ final class USBCamera: Camera {
     }
 
     private var statStart = Date(), statFrames = 0, statTransfer = 0.0
+    private var nextDue = Date.distantPast
+
+    /// 50p and faster movie formats always run the monitor at 45 Hz, whatever the setting says.
+    var requires45: Bool {
+        return !isStills && (VideoFormatHelper.parse(videoFormat).fpsValue ?? 0) >= 50
+    }
+    private var targetRate: Double {
+        if cardTransferActive { return 8 }
+        return requires45 || USBCamera.prefers45 ? 45 : 30
+    }
 
     private func nextFrame() {
         guard running, !liveViewPaused else { return }
@@ -551,8 +561,12 @@ final class USBCamera: Camera {
                 // the camera's recording session alone and avoids hammering the same USB/PTP
                 // connection with full-rate live-view requests during file transfer.
                 let took = Date().timeIntervalSince(requested)
-                let targetRate = self.cardTransferActive ? 8.0 : (USBCamera.fastLiveView ? 61.0 : 31.0)
-                delay = max(0.001, 1.0 / targetRate - took)
+                // Pace against a running deadline, not "now + interval", so timer lateness is
+                // made up on the next frame instead of piling up below the target rate.
+                let period = 1.0 / self.targetRate
+                let now = Date()
+                self.nextDue = max(self.nextDue.addingTimeInterval(period), now.addingTimeInterval(-period))
+                delay = min(period, max(0, self.nextDue.timeIntervalSince(now)))
                 if jpeg != self.lastJpeg { self.statUnique += 1; self.newFrames += 1; self.lastJpeg = jpeg }
                 self.statFrames += 1
                 self.statTransfer += took
@@ -565,7 +579,7 @@ final class USBCamera: Camera {
                     self.telemetry.uniqueLiveViewFPS = measuredUniqueFPS
                     self.telemetry.transferMilliseconds = measuredTransferMS
                     self.delegate?.cameraTelemetry(self.telemetry)
-                    let pollRate = self.cardTransferActive ? 8 : (USBCamera.fastLiveView ? 60 : 30)
+                    let pollRate = Int(self.targetRate)
                     DebugLog.shared.add(String(format: "LV rate %.1f fps (%.1f new), camera+cable %.0f ms per frame, %d Hz poll",
                                                measuredFPS, measuredUniqueFPS, measuredTransferMS, pollRate))
                     self.statStart = Date(); self.statFrames = 0; self.statTransfer = 0; self.statUnique = 0
@@ -1395,7 +1409,7 @@ extension USBCamera {
             return []
         }
         let old = formatNow
-        let oldFastLiveView = USBCamera.fastLiveView
+        let oldPrefers45 = USBCamera.prefers45
         var steps: [TestStep] = []
         for (i, entry) in formatList.enumerated() {
             let name = formatName(entry)
@@ -1407,13 +1421,13 @@ extension USBCamera {
         }
         steps.append(TestStep(3) { [weak self] in self?.writeFormat(old) })
 
-        // The camera sends no more frames than it records, so measure 60 Hz at its fastest rate.
+        // The camera sends no more frames than it records, so measure 45 Hz at its fastest rate.
         if let fastest = formatList.max(by: { $0.le32(4) < $1.le32(4) }) {
             steps.append(TestStep(3) { [weak self] in self?.writeFormat(fastest) })
         }
-        steps.append(TestStep(3) { USBCamera.fastLiveView = true })
-        steps += measureSteps { [weak self] in "60 Hz poll at \(self?.videoFormat ?? "")" }
-        steps.append(TestStep(1) { USBCamera.fastLiveView = oldFastLiveView })
+        steps.append(TestStep(3) { USBCamera.prefers45 = true })
+        steps += measureSteps { [weak self] in "45 Hz poll at \(self?.videoFormat ?? "")" }
+        steps.append(TestStep(1) { USBCamera.prefers45 = oldPrefers45 })
         steps.append(TestStep(3) { [weak self] in self?.writeFormat(old) })
 
         let other: VideoSystem = currentSystem == .pal ? .ntsc : .pal
