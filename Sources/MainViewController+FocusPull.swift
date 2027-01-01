@@ -59,17 +59,26 @@ extension MainViewController {
         case 2: stepSize = 3; delay = 0.12 // fast rack
         default: stepSize = 2; delay = 0.17 // medium
         }
+        let startPos = focusPos
+        let totalDiff = abs(target - startPos)
+        let ticks = max(1, Int(ceil(Double(totalDiff) / Double(stepSize))))
+        var curve = R8FeatureHub.shared.focusPullCurve
+        curve.setPointA(startPos)
+        curve.setPointB(target)
+        let deltas = curve.stepDeltas(totalTicks: ticks)
+        var tickIndex = 0
         focusPullTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: true) { [weak self] _ in
             guard let self = self else { return }
-            let diff = target - self.focusPos
-            if diff == 0 {
+            if tickIndex >= deltas.count {
+                let remaining = target - self.focusPos
+                if remaining != 0 { self.stepFocus(remaining) }
                 self.stopFocusPull()
-                self.status.text = "Focus pull complete (\(self.focusPos))"
+                self.status.text = "Focus pull complete (\(self.focusPos)) · \(curve.easing.rawValue)"
                 return
             }
-            let mag = min(abs(diff), stepSize)
-            let s = diff > 0 ? mag : -mag
-            self.stepFocus(s)
+            let s = deltas[tickIndex]
+            tickIndex += 1
+            if s != 0 { self.stepFocus(s) }
         }
         focusPullBar.update(current: focusPos, pointA: focusPointA, pointB: focusPointB, moving: true)
     }

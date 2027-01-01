@@ -255,6 +255,170 @@ extension MainViewController {
                     guard let usb = self?.camera as? ModeSwitching else { return }
                     usb.switchVideoSystem(to: usb.currentSystem == .pal ? .ntsc : .pal)
                 }]),
+            SettingsSection(title: "Gyro & Pro Tools", rows: [
+                SettingsRow(
+                    title: "Gyroflow Auto Log (.gcsv)",
+                    hint: "Saves to Files → On My iPhone → R8 Control → GyroLogs while recording.",
+                    value: onOff(R8FeatureHub.shared.gyroLogger.isEnabled),
+                    locked: nil
+                ) { _, _ in
+                    R8FeatureHub.shared.setGyroEnabled(!R8FeatureHub.shared.gyroLogger.isEnabled)
+                },
+                SettingsRow(
+                    title: "Gyro Mount Orientation",
+                    hint: "Axis preset written to .gcsv header for Gyroflow.",
+                    value: R8FeatureHub.shared.gyroLogger.orientation.rawValue,
+                    locked: nil
+                ) { host, cell in
+                    let sheet = UIAlertController(title: "Gyro Mount Orientation", message: nil, preferredStyle: .actionSheet)
+                    for o in GyroMountOrientation.allCases {
+                        sheet.addAction(UIAlertAction(title: o.rawValue, style: .default) { _ in
+                            R8FeatureHub.shared.setGyroOrientation(o)
+                        })
+                    }
+                    sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+                    sheet.popoverPresentationController?.sourceView = cell
+                    sheet.popoverPresentationController?.sourceRect = cell.bounds
+                    host.present(sheet, animated: true)
+                },
+                SettingsRow(
+                    title: "Gyro Log: Share / 2s Test",
+                    hint: "Saved count: \(R8FeatureHub.shared.listGyroLogURLs().count). Tap to share latest or record a 2s test log.",
+                    value: R8FeatureHub.shared.latestGyroLogURL() == nil ? "Test" : "Share",
+                    locked: nil
+                ) { host, cell in
+                    let sheet = UIAlertController(title: "Gyroflow Logs", message: "Folder: Files → R8 Control → GyroLogs", preferredStyle: .actionSheet)
+                    if let latest = R8FeatureHub.shared.latestGyroLogURL() {
+                        sheet.addAction(UIAlertAction(title: "Share \(latest.lastPathComponent)", style: .default) { _ in
+                            let vc = UIActivityViewController(activityItems: [latest], applicationActivities: nil)
+                            vc.popoverPresentationController?.sourceView = cell
+                            vc.popoverPresentationController?.sourceRect = cell.bounds
+                            host.present(vc, animated: true)
+                        })
+                    }
+                    sheet.addAction(UIAlertAction(title: "Record 2s Test .gcsv", style: .default) { _ in
+                        R8FeatureHub.shared.runQuickTestGyroLog(duration: 2.0) { url in
+                            guard let url = url else {
+                                let alert = UIAlertController(title: "Gyro Log", message: "No gyro samples captured on this device.", preferredStyle: .alert)
+                                alert.addAction(UIAlertAction(title: "OK", style: .default))
+                                host.present(alert, animated: true)
+                                return
+                            }
+                            let vc = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+                            vc.popoverPresentationController?.sourceView = cell
+                            vc.popoverPresentationController?.sourceRect = cell.bounds
+                            host.present(vc, animated: true)
+                        }
+                    })
+                    sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+                    sheet.popoverPresentationController?.sourceView = cell
+                    sheet.popoverPresentationController?.sourceRect = cell.bounds
+                    host.present(sheet, animated: true)
+                },
+                SettingsRow(
+                    title: "REC Sound Profile",
+                    hint: "Choose fx3, shortBeep or silent start/stop cues.",
+                    value: RecordingCue.shared.profile.rawValue,
+                    locked: nil
+                ) { host, cell in
+                    let sheet = UIAlertController(title: "REC Sound Profile", message: nil, preferredStyle: .actionSheet)
+                    for p in RecordingCueProfile.allCases {
+                        sheet.addAction(UIAlertAction(title: p.rawValue, style: .default) { _ in
+                            RecordingCue.shared.profile = p
+                        })
+                    }
+                    sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+                    sheet.popoverPresentationController?.sourceView = cell
+                    sheet.popoverPresentationController?.sourceRect = cell.bounds
+                    host.present(sheet, animated: true)
+                },
+                SettingsRow(
+                    title: "Force Speaker for REC Sound",
+                    hint: "Attempt speaker output even when headphones/Bluetooth are connected.",
+                    value: onOff(RecordingCue.shared.forceSpeakerWhenExternalConnected),
+                    locked: nil
+                ) { _, _ in
+                    RecordingCue.shared.forceSpeakerWhenExternalConnected.toggle()
+                },
+                SettingsRow(
+                    title: "Test REC Start / Stop Sound",
+                    hint: "Plays start cue now and stop cue 0.9s later.",
+                    value: "Play",
+                    locked: nil
+                ) { _, _ in
+                    RecordingCue.shared.play(started: true)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
+                        RecordingCue.shared.play(started: false)
+                    }
+                },
+                SettingsRow(
+                    title: "Focus Pull Easing",
+                    hint: "Curve used for A ↔ B focus pulls.",
+                    value: R8FeatureHub.shared.focusPullCurve.easing.rawValue,
+                    locked: nil
+                ) { host, cell in
+                    let sheet = UIAlertController(title: "Focus Pull Easing", message: nil, preferredStyle: .actionSheet)
+                    for e in FocusPullEasing.allCases {
+                        sheet.addAction(UIAlertAction(title: e.rawValue, style: .default) { _ in
+                            R8FeatureHub.shared.setFocusEasing(e)
+                        })
+                    }
+                    sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+                    sheet.popoverPresentationController?.sourceView = cell
+                    sheet.popoverPresentationController?.sourceRect = cell.bounds
+                    host.present(sheet, animated: true)
+                },
+                SettingsRow(
+                    title: "Interval Power Saver",
+                    hint: "Dims screen during long interval shoots.",
+                    value: onOff(R8FeatureHub.shared.intervalPowerSaver.isEnabled),
+                    locked: nil
+                ) { _, _ in
+                    R8FeatureHub.shared.setIntervalPowerSaverEnabled(!R8FeatureHub.shared.intervalPowerSaver.isEnabled)
+                },
+                SettingsRow(
+                    title: "External Monitor Clean Feed",
+                    hint: "Hide HUD chrome on external display.",
+                    value: onOff(R8FeatureHub.shared.externalMonitorConfig.cleanFeedEnabled),
+                    locked: nil
+                ) { _, _ in
+                    R8FeatureHub.shared.setExternalCleanFeed(!R8FeatureHub.shared.externalMonitorConfig.cleanFeedEnabled)
+                },
+                SettingsRow(
+                    title: "External Recording Tally",
+                    hint: "Show red border tally while recording.",
+                    value: onOff(R8FeatureHub.shared.externalMonitorConfig.showRecordingTally),
+                    locked: nil
+                ) { _, _ in
+                    R8FeatureHub.shared.setExternalTally(!R8FeatureHub.shared.externalMonitorConfig.showRecordingTally)
+                },
+                SettingsRow(
+                    title: "ERR70 Black-Box Report",
+                    hint: "Buffered events: \(R8FeatureHub.shared.err70LogBuffer.count). Tap to share diagnostic report.",
+                    value: "Share",
+                    locked: nil
+                ) { host, cell in
+                    let report = R8FeatureHub.shared.buildERR70Report(trigger: "Manual")
+                    let vc = UIActivityViewController(activityItems: [report], applicationActivities: nil)
+                    vc.popoverPresentationController?.sourceView = cell
+                    vc.popoverPresentationController?.sourceRect = cell.bounds
+                    host.present(vc, animated: true)
+                },
+                SettingsRow(
+                    title: "Adaptive Live View Optimizer",
+                    hint: "Current frame budget profile (45 / 30 / 10 fps).",
+                    value: R8FeatureHub.shared.liveViewStatusSummary(),
+                    locked: "Read only, active profile",
+                    action: nil
+                ),
+                SettingsRow(
+                    title: "0xD120 Safety Gate",
+                    hint: "Packed UINT16 codec loaded; remote write stays locked until EOS R8 descriptor dump is verified.",
+                    value: "Locked",
+                    locked: "Safety lock active",
+                    action: nil
+                )
+            ]),
             extendedEOSSection,
             SettingsSection(title: "Connection", rows: [
                 open("Connect Camera", "USB, Wi-Fi (Same network / AP), Bluetooth or demo") { $0.chooseConnection() },

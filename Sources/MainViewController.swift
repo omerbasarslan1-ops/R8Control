@@ -121,6 +121,11 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
+        R8FeatureHub.shared.prepareGyroLogsDirectory()
+        R8FeatureHub.shared.gyroLogger.onWarningChanged = { [weak self] warning in
+            guard let warning = warning else { return }
+            DispatchQueue.main.async { self?.showWarning(warning) }
+        }
 
         stage.clipsToBounds = true
         stage.backgroundColor = .black
@@ -497,13 +502,14 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         }
         recording = on
         RecordingCue.shared.play(started: on)
+        R8FeatureHub.shared.handleRecordingState(isRecording: on)
         personDetector.notifyExternalRecordingState(on)
         recordStart = on ? Date() : nil
         recordButton.setTitle(on ? "■ STOP" : "● REC", for: .normal)
         recordButton.isOn = on
         refreshHUDRailLabels()
         // Sleek rounded stage tally border (never a boxy full-screen border around the iPhone 13 notch).
-        let borderWidth: CGFloat = (on && hudMode == .normal) ? 2.5 : 0
+        let borderWidth: CGFloat = (R8FeatureHub.shared.externalMonitorConfig.shouldRenderTallyOverlay(isRecording: on) && hudMode == .normal) ? 2.5 : 0
         let borderAnim = CABasicAnimation(keyPath: "borderWidth")
         borderAnim.fromValue = stage.layer.borderWidth
         borderAnim.toValue = borderWidth
