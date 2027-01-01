@@ -225,16 +225,17 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
 
         clock = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
         // Go straight to USB; iOS older than 15.2 has no PTP access, so it starts in Demo.
-        if #available(iOS 15.2, *) { use(USBCamera()) } else { use(DemoCamera()) }
+        var demoShot = false
         #if targetEnvironment(simulator)
         // CI screenshots (.github/workflows/ui-shots.yml): demo picture, chosen HUD.
-        if UserDefaults.standard.bool(forKey: "r8.uiDemo") {
-            use(DemoCamera())
+        demoShot = UserDefaults.standard.bool(forKey: "r8.uiDemo")
+        if demoShot {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
                 for _ in 0..<UserDefaults.standard.integer(forKey: "r8.uiHUD") { self?.toggleHUD() }
             }
         }
         #endif
+        if #available(iOS 15.2, *), !demoShot { use(USBCamera()) } else { use(DemoCamera()) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
             if let s = self { UpdateChecker.check(from: s, silent: true) }
         }

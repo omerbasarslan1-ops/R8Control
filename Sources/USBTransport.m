@@ -37,6 +37,11 @@
     self.browser = [[ICDeviceBrowser alloc] init];
     self.browser.delegate = self;
     self.browser.browsedDeviceTypeMask = (ICDeviceTypeMask)(ICDeviceTypeMaskCamera | ICDeviceLocationTypeMaskLocal);
+    // The simulator's browser lacks this method; USB now starts at launch, so never crash on it.
+    if (![self.browser respondsToSelector:@selector(requestControlAuthorizationWithCompletion:)]) {
+        if (self.onLost) self.onLost(@"USB camera access is not available on this device");
+        return;
+    }
     [self.browser requestControlAuthorizationWithCompletion:^(ICAuthorizationStatus status) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (!self.browser) return; // stopped while waiting for permission

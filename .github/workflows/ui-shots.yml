@@ -35,6 +35,10 @@ jobs:
               sleep 15
               xcrun simctl io "$udid" screenshot "shots/$name-hud$hud.png"
             done
+            # Normal launch (no demo): the USB path and the waiting screen.
+            xcrun simctl launch --terminate-running-process --console-pty "$udid" com.omer.r8control > "shots/$name-connect.log" 2>&1 &
+            sleep 15
+            xcrun simctl io "$udid" screenshot "shots/$name-connect.png"
             xcrun simctl shutdown "$udid"
           done
       - name: Crash reports
