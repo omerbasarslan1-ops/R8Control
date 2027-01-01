@@ -5,6 +5,8 @@ Rules: Swift 5 + Obj-C, xcodegen, iOS 12 target. Never guess PTP codes. Never wr
 Update this file with every change; the build adds the build number and recent commits, and attaches it to the release.
 
 ## Where we are
+- Logic with no UIKit/hardware lives in `Sources/Core` (live view rate, AF gate, PTP/IP packets) with tests in `Tests/CoreTests`; CI runs `swift test` before building. `MainViewController` is split into `MainViewController+*.swift` by section (move only; members lost `private`).
+- User reports HUD and 45 Hz verified on the R8 (2027-01-01). Wi-Fi: a PTP/IP connection stuck in `.waiting` is now restarted every 2 s and cellular is excluded. Cause is not confirmed: need a Wi-Fi log from the phone.
 - Build 124 log follow-up (branch `hud-mode`, not yet tested on a phone): USB PTP connects at launch (iOS 15.2+; older iOS still starts in Demo) with a waiting screen; a failed session open is retried 5 times. AF is released before a record command (log showed 0x9110 answering BUSY for ~1.3 s after Touch AF; cause inferred from timing, confirm on camera). The 0x9127 scan now stops at the first command that stays BUSY (build 124: all 13 BUSY, live view paused ~20 s). iPhone landscape keys are one segmented panel with round REC/SET. CI runner is `macos-26`.
 - Still open: TEST SYSTEM PAL returns OK but the camera sends no 0xD20D change, so it is ignored; set PAL in the camera menu.
 - Branch `hud-mode` (not yet merged to v5, not yet tested on a phone): on iPhone landscape the Live Feed HUD picture is the same size as Clean Feed and pushed against the notch. REC/timecode at the corner above the notch, SET below it, 2x6 keys opposite (12th key: LIVE 45/30). iPad and portrait are unchanged.
