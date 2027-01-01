@@ -31,12 +31,16 @@ jobs:
             xcrun simctl bootstatus "$udid" -b
             xcrun simctl install "$udid" build/Build/Products/Debug-iphonesimulator/R8Control.app
             for hud in 0 1 2; do
-              xcrun simctl launch --terminate-running-process "$udid" com.omer.r8control -r8.uiDemo YES -r8.uiHUD $hud
-              sleep 12
+              xcrun simctl launch --terminate-running-process --console-pty "$udid" com.omer.r8control -r8.uiDemo YES -r8.uiHUD $hud > "shots/$name-hud$hud.log" 2>&1 &
+              sleep 15
               xcrun simctl io "$udid" screenshot "shots/$name-hud$hud.png"
             done
             xcrun simctl shutdown "$udid"
           done
+      - name: Crash reports
+        run: |
+          find ~/Library/Logs/DiagnosticReports -name 'R8Control*' | head -3 | while read -r f; do cp "$f" shots/; done
+          ls shots
       - name: Push to ui-shots
         run: |
           cd shots
