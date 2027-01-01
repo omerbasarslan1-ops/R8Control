@@ -100,3 +100,7 @@ Update this file with every change; the build adds the build number and recent c
 - Live Feed Movie stage now extends to the complete display bounds (native device aspect, approximately 19.5:9 on iPhone 13), including the notch and rounded-corner area. The source image is still aspect-fitted; no forced 20:9 crop or stretch is used.
 - Portrait Movie mode fits the complete frame into the safe-area canvas and puts REC/SET and settings in the natural top/bottom letterbox bands. Landscape uses natural side gutters when they are wide enough, otherwise the dedicated side rails remain so controls do not overlap the image.
 - Controls remain within safe-area bounds. The home indicator auto-hides in HUD modes. The original screen and Photo/Stills geometry are unchanged. CI and physical iPhone 13/EOS R8 verification are required.
+
+## Notch HUD REC label (2027-01, build 143)
+- Red REC tab had a red label (attributed title ignored `setTitleColor`). `ActionButton.titleColorOverride` fixes it. Build green; not yet confirmed by screenshot or on device.
+- `ui-shots` screenshots are unreliable on the Intel runner: some frames are black or the home screen (captured during relaunch; no crash reports).
