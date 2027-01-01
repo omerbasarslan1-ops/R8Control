@@ -5,7 +5,7 @@ import UIKit
 /// Portrait: top REC/SET and a compact bottom control tray.
 final class HUDControls: UIView {
     enum Key: CaseIterable {
-        case resolution, rate, quality, system, shutter, iris, iso, wb, kelvin, shutterType, drive, zoom, lut
+        case resolution, rate, quality, system, shutter, iris, iso, wb, kelvin, shutterType, drive, zoom, lut, liveRate
 
         var title: String {
             switch self {
@@ -22,6 +22,7 @@ final class HUDControls: UIView {
             case .drive: return "DRIVE"
             case .zoom: return "ZOOM"
             case .lut: return "LUT"
+            case .liveRate: return "LIVE"
             }
         }
 
@@ -40,6 +41,7 @@ final class HUDControls: UIView {
             case .drive: return "DRV"
             case .zoom: return "ZOOM"
             case .lut: return "LUT"
+            case .liveRate: return "LIVE"
             }
         }
     }
@@ -139,6 +141,11 @@ final class HUDControls: UIView {
         return hit === self ? nil : hit
     }
 
+    private var isNotchHUD: Bool {
+        let safe = bounds.inset(by: parentSafeInsets)
+        return !isPad && !stills && safe.width > safe.height
+    }
+
     private var visibleKeys: [Key] {
         if stills {
             var result: [Key] = [.shutter, .iris, .iso, .wb]
@@ -149,12 +156,16 @@ final class HUDControls: UIView {
         var result: [Key] = [.resolution, .rate, .shutter, .iris, .iso, .wb]
         if showKelvin { result.append(.kelvin) }
         result += [.zoom, .lut, .quality, .system]
+        if isNotchHUD { result.append(.liveRate) }
         return result
     }
 
     private func applyVisibility() {
         let visible = Set(visibleKeys)
-        for (key, button) in keys { button.isHidden = !visible.contains(key) }
+        for (key, button) in keys {
+            let hide = !visible.contains(key)
+            if button.isHidden != hide { button.isHidden = hide }
+        }
     }
 
     func setValue(_ key: Key, _ value: String, on: Bool = false) {
@@ -242,7 +253,38 @@ final class HUDControls: UIView {
             && max(leftWidth, rightWidth) >= 58
             && (leftWidth + rightWidth) >= (topHeight + bottomHeight)
 
-        if useSideBars {
+        applyVisibility()
+        if isNotchHUD {
+            compactControls = false
+            for key in Key.allCases {
+                if let button = keys[key] { updateTitle(for: key, button: button) }
+            }
+
+            // REC and SET sit in the corners above and below the notch. The 22 pt margin
+            // keeps them clear of the screen's rounded corners.
+            let strip = notchLeft ? preview.minX : bounds.maxX - preview.maxX
+            let size = min(42, max(36, strip - 5))
+            let buttonX = notchLeft ? strip - size - 1 : bounds.maxX - strip + 1
+            place(mainButton, CGRect(x: buttonX, y: 22, width: size, height: size))
+            place(recordInfo, CGRect(x: buttonX, y: 24 + size, width: size, height: 38))
+            place(setButton, CGRect(x: buttonX, y: bounds.maxY - 22 - size, width: size, height: size))
+
+            // Everything else goes 2x6 in the space opposite the notch. A very wide picture
+            // leaves little room, so the grid keeps a usable width and overlaps its edge.
+            let free = notchLeft ? bounds.maxX - preview.maxX : preview.minX
+            let width = max(96, free - 16)
+            let x = notchLeft ? bounds.maxX - 12 - width : 12
+            let gapX: CGFloat = 4, gapY: CGFloat = 5
+            let cellWidth = (width - gapX) / 2
+            let cellHeight = min(58, (bounds.height - 24 - gapY * 5) / 6)
+            let top = (bounds.height - cellHeight * 6 - gapY * 5) / 2
+            for (index, key) in visibleKeys.enumerated() {
+                guard let button = keys[key] else { continue }
+                place(button, CGRect(x: x + CGFloat(index % 2) * (cellWidth + gapX),
+                                     y: top + CGFloat(index / 2) * (cellHeight + gapY),
+                                     width: cellWidth, height: cellHeight))
+            }
+        } else if useSideBars {
             let leftBar = CGRect(x: safe.minX, y: safe.minY, width: leftWidth, height: safe.height)
             let rightBar = CGRect(x: preview.maxX, y: safe.minY, width: rightWidth, height: safe.height)
             let mainBar = (isPad || notchLeft) ? leftBar : rightBar

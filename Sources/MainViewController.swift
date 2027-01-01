@@ -597,6 +597,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
 
     private func applyPreset(_ preset: CameraPreset) {
         squeeze = CGFloat(preset.squeeze)
+        view.setNeedsLayout()
         guideRatio = CGFloat(preset.guideRatio)
         overlay.ratio = guideRatio
         overlay.grid = preset.grid
@@ -903,7 +904,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
                     ExternalMonitor.shared.updateFrame(UIImage(cgImage: r.image), squeeze: self.squeeze, flipped: self.flipped)
                 }
                 let size = CGSize(width: original.width, height: original.height)
-                if size != self.imageSize { self.imageSize = size; self.layoutPicture() }
+                if size != self.imageSize { self.imageSize = size; self.view.setNeedsLayout(); self.layoutPicture() }
             }
         }
     }
@@ -1019,7 +1020,19 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
 
         let video: CGRect
         var movieUsesNaturalGutters = false
-        if hudMode == .sidePanels {
+        let notchHUD = hudMode == .sidePanels && landscape && !isPad && !lastStills
+        if notchHUD {
+            // Same size as Clean Feed (aspect-fit in the whole screen), pushed against the notch
+            // so all the spare width ends up on the opposite side for the controls.
+            let inset = notchLeft ? view.safeAreaInsets.left : view.safeAreaInsets.right
+            let strip = inset >= 44 ? inset : 52
+            let aspect = max(1.0, imageSize.width * squeeze / max(1, imageSize.height))
+            let width = min(view.bounds.width - strip, view.bounds.height * aspect)
+            let height = width / aspect
+            video = CGRect(x: notchLeft ? strip : view.bounds.width - strip - width,
+                           y: (view.bounds.height - height) / 2, width: width, height: height)
+            movieUsesNaturalGutters = true
+        } else if hudMode == .sidePanels {
             // Use the camera's actual source aspect. Photo/Stills keeps its prior
             // reserved-rail and portrait tray geometry.
             let aspect = max(1.0, imageSize.width * squeeze / max(1, imageSize.height))
@@ -1678,6 +1691,14 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
                 self.camera?.setCameraZoom(level: self.camZoom)
                 self.refreshHUDRailLabels()
             case .lut: self.presentLUTMenu()
+            case .liveRate:
+                if (self.camera as? USBCamera)?.requires45 == true {
+                    self.showToast("45 Hz is locked on for 50p and faster")
+                    return
+                }
+                USBCamera.prefers45.toggle()
+                DebugLog.shared.add("Live view \(USBCamera.prefers45 ? 45 : 30) Hz")
+                self.refreshHUDRailLabels()
             }
         }
     }
@@ -1693,6 +1714,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
             }
             camZoom = 1
             hapticDial.dismissSelf()
+            view.setNeedsLayout()
         }
         let elapsed = recordStart.map { max(0, Int(Date().timeIntervalSince($0))) } ?? 0
         hud.update(stills: stills, recording: recording,
@@ -1708,6 +1730,8 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
                                                       (.wb, .wb), (.kelvin, .kelvin), (.drive, .driveMode)]
         for (key, setting) in settings { hud.setValue(key, states[setting]?.current ?? "--") }
         hud.setValue(.zoom, "\(camZoom)x", on: camZoom > 1)
+        let forced = (camera as? USBCamera)?.requires45 ?? false
+        hud.setValue(.liveRate, forced || USBCamera.prefers45 ? "45" : "30", on: forced)
         let lut = assists.lutName.count > 6 ? String(assists.lutName.prefix(6)) : assists.lutName
         hud.setValue(.lut, lut, on: assists.hasLUT)
     }
@@ -1832,6 +1856,7 @@ extension MainViewController {
     }
 
     private func settingsSections() -> [SettingsSection] {
+        let forced45 = (camera as? USBCamera)?.requires45 ?? false
         func camRow(_ s: Setting, _ name: String, _ hint: String) -> SettingsRow {
             let state = states[s]
             let options = state?.options ?? []
@@ -1939,10 +1964,11 @@ extension MainViewController {
                 SettingsSection(title: "Focus & Zoom", rows: focusRows),
             SettingsSection(title: "Video & Monitor", rows: [
                 open("Video Format / FPS / IS", "Select 4K or FHD, frame rate, Movie Digital IS and 180° shutter") { $0.presentVideoFormatSheet() },
-                SettingsRow(title: "Live View Poll Rate", hint: "60 Hz by default on modern devices; 30 Hz fallback on low-memory hardware.",
-                            value: USBCamera.fastLiveView ? "60 Hz" : "30 Hz", locked: nil) { _, _ in
-                    USBCamera.fastLiveView.toggle()
-                    DebugLog.shared.add("Live view poll \(USBCamera.fastLiveView ? 60 : 30) Hz")
+                SettingsRow(title: "Live View Poll Rate", hint: "45 Hz by default, 30 Hz on low-memory hardware. 50p and faster always use 45 Hz.",
+                            value: forced45 || USBCamera.prefers45 ? "45 Hz" : "30 Hz",
+                            locked: forced45 ? "Locked to 45 Hz for 50p and faster" : nil) { _, _ in
+                    USBCamera.prefers45.toggle()
+                    DebugLog.shared.add("Live view poll \(USBCamera.prefers45 ? 45 : 30) Hz")
                 },
                 SettingsRow(title: "Self Test", hint: "Stop recording first. Takes about 3 minutes",
                             value: "Run", locked: camera is ModeSwitching ? nil : "Needs a USB or Wi-Fi connection") { [weak self] host, _ in
@@ -2023,6 +2049,7 @@ extension MainViewController {
                     let steps: [CGFloat] = [1, 1.33, 1.5, 1.6, 1.8, 2]
                     let index = steps.firstIndex(where: { abs($0 - s.squeeze) < 0.001 }) ?? 0
                     s.squeeze = steps[(index + 1) % steps.count]
+                    s.view.setNeedsLayout()
                     UIView.animate(withDuration: 0.25, delay: 0, usingSpringWithDamping: 0.85,
                                    initialSpringVelocity: 0.4, options: [.allowUserInteraction], animations: {
                         s.layoutPicture()

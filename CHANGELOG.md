@@ -1,3 +1,11 @@
+# Changelog
+
+## 1.02 (notch HUD and 45 Hz live view)
+- iPhone landscape Movie Live Feed HUD: picture is the Clean Feed size and touches the notch side; REC above and SET below the notch; 2x6 keys opposite, with a new LIVE 45/30 key (hidden in Stills, iPad, and portrait layouts).
+- 60 Hz poll replaced by 45 Hz, paced against a deadline; forced on for 50p and faster in both the HUD key and the Settings row (locked while active).
+- Stills mode keeps its prior side-rail geometry and immediately relayouts when switching between Movie and Stills.
+- Needs CI and iPhone 13 / EOS R8 verification.
+
 ## 1.02 (edge-to-edge Movie Live Feed canvas around the notch)
 - Live Feed Movie uses the complete device display bounds for its stage canvas, including the iPhone 13 notch and rounded-corner area. The camera source remains aspect-fitted; no forced 20:9 crop or stretch is applied.
 - Portrait mode uses the natural top/bottom letterbox bands for REC/SET and settings. Landscape uses natural side gutters when wide enough, otherwise dedicated side rails keep controls off the image. All controls remain inside the safe area.
@@ -9,8 +17,6 @@
 - Tightened the iPhone Movie-mode rails from 56/122 pt to 52/116 pt, nudging REC/time/SET and the opposite 2x6 settings group toward the outside edges. The layout continues to use the actual safe-area dimensions; Stills/Photo geometry is unchanged.
 - Reworked the synthesized recording acknowledgement into a clearer rising start tone and descending stop tone. The existing Settings mute toggle remains; no Sony audio sample is embedded.
 - Requires CI and real iPhone 13/EOS R8 verification.
-
-# Changelog
 
 ## 1.02 (HUD 2 Movie full-height feed and Clean Feed red REC pill)
 - HUD 2 Movie mode fills the available safe-area height between the side rails instead of aspect-fitting the 16:9 image inside a narrower rectangle. The slimmer 56 pt iPhone notch-side rail holds REC/timecode/SET; the opposite 122 pt rail keeps the 2-column × 6-row adjustable controls.
@@ -49,7 +55,6 @@
 - Replaced the iOS 13-only `UIFont.monospacedSystemFont` call in HUD 2 with an iOS 12-compatible Menlo Bold font and system-font fallback.
 - Removed the unused HUD layout and FPS diagnostic locals reported as compiler warnings in Build 110.
 - Build 110 failed during Swift compilation before packaging; this correction is not considered build-verified until the follow-up workflow passes.
-
 
 ## 1.02 (HUD 2 / USB card export / ERR70 mitigation; awaiting CI and R8 verification)
 - Rebuilt HUD 2 with a notch-side REC + elapsed timer and SET rail, a two-column by six-row opposite-side control rail, rectangular keys and a rounded red tally pill at the top of the feed.
