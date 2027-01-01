@@ -19,7 +19,11 @@ public struct GyroSample: Equatable {
     /// Z ekseni acisal hizi (rad/s).
     public let gz: Double
 
-    public init(timestamp: TimeInterval, gx: Double, gy: Double, gz: Double) {
+    /// In g, +1 pointing up at rest (Gyroflow's convention). Nil logs gyro only.
+    public let accel: [Double]?
+
+    public init(timestamp: TimeInterval, gx: Double, gy: Double, gz: Double, accel: [Double]? = nil) {
+        self.accel = accel
         self.timestamp = timestamp
         self.gx = gx
         self.gy = gy
@@ -55,13 +59,14 @@ public struct GyroLogFormatter {
     public func makeHeader(
         videoFileName: String,
         recordedAt: Date = Date(),
-        movieDigitalISEnabled: Bool = false
+        movieDigitalISEnabled: Bool = false,
+        includeAccel: Bool = false
     ) -> String {
         let unixSeconds = Int64(recordedAt.timeIntervalSince1970)
         let note = movieDigitalISEnabled
             ? "Movie Digital IS enabled - gyro stabilization conflict risk"
             : "Canon EOS R8 sidecar log"
-        let lines = [
+        var lines = [
             "GYROFLOW IMU LOG",
             "version,1.3",
             "id,\(id)",
@@ -71,14 +76,11 @@ public struct GyroLogFormatter {
             "timestamp,\(unixSeconds)",
             "vendor,R8Control",
             "videofilename,\(videoFileName)",
-            "lensprofile,",
-            "lens_info,",
-            "frame_readout_time,0",
-            "frame_readout_direction,0",
             "tscale,0.000001",
             "gscale,0.0001",
-            "t,gx,gy,gz"
         ]
+        if includeAccel { lines.append("ascale,0.0001") }
+        lines.append(includeAccel ? "t,gx,gy,gz,ax,ay,az" : "t,gx,gy,gz")
         return lines.joined(separator: "\n") + "\n"
     }
 
@@ -113,7 +115,11 @@ public struct GyroLogFormatter {
         let gx = GyroLogFormatter.quantize(sample.gx)
         let gy = GyroLogFormatter.quantize(sample.gy)
         let gz = GyroLogFormatter.quantize(sample.gz)
-        return "\(tick),\(gx),\(gy),\(gz)\n"
+        var row = "\(tick),\(gx),\(gy),\(gz)"
+        if let accel = sample.accel, accel.count == 3, accel.allSatisfy({ $0.isFinite }) {
+            for value in accel { row += ",\(Int32((max(-16, min(16, value)) / 0.0001).rounded()))" }
+        }
+        return row + "\n"
     }
 
     private static func quantize(_ radPerSec: Double) -> Int32 {
@@ -156,7 +162,7 @@ public struct GyroLogFormatter {
         }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.timeZone = TimeZone.current
         formatter.dateFormat = "yyyyMMdd_HHmmss"
         return "R8_gyro_\(formatter.string(from: date)).gcsv"
     }

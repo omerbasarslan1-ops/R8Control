@@ -819,6 +819,8 @@ final class ConnectView: UIView {
     var onOther: (() -> Void)?
     var onDemo: (() -> Void)?
     var detail: String = "" { didSet { detailLabel.text = detail } }
+    var title: String = "" { didSet { titleLabel.text = title } }
+    private let reticle = CAShapeLayer()
 
     private let ring = UIView()
     private let dot = UIView()
@@ -834,6 +836,10 @@ final class ConnectView: UIView {
         ring.layer.borderColor = R8Theme.amber.cgColor
         dot.backgroundColor = R8Theme.amber
         titleLabel.text = "Plug in your R8"
+        reticle.strokeColor = R8Theme.amber.withAlphaComponent(0.5).cgColor
+        reticle.fillColor = UIColor.clear.cgColor
+        reticle.lineWidth = 2
+        layer.addSublayer(reticle)
         titleLabel.font = UIFont.systemFont(ofSize: 20, weight: .bold)
         titleLabel.textColor = R8Theme.textPrimary
         detailLabel.font = UIFont.systemFont(ofSize: 12, weight: .semibold)
@@ -853,6 +859,13 @@ final class ConnectView: UIView {
         ring.layer.cornerRadius = 28
         dot.frame = CGRect(x: mid - 7, y: top + 23, width: 14, height: 14)
         dot.layer.cornerRadius = 7
+        let centre = CGPoint(x: mid, y: top + 30)
+        let path = UIBezierPath(arcCenter: centre, radius: 30, startAngle: 0, endAngle: 2 * .pi, clockwise: true)
+        for (dx, dy) in [(CGFloat(1), CGFloat(0)), (-1, 0), (0, 1), (0, -1)] {
+            path.move(to: CGPoint(x: centre.x + dx * 22, y: centre.y + dy * 22))
+            path.addLine(to: CGPoint(x: centre.x + dx * 38, y: centre.y + dy * 38))
+        }
+        reticle.path = path.cgPath
         titleLabel.frame = CGRect(x: 12, y: top + 72, width: bounds.width - 24, height: 26)
         detailLabel.frame = CGRect(x: 12, y: top + 100, width: bounds.width - 24, height: 34)
         other.frame = CGRect(x: mid - 104, y: top + 144, width: 100, height: 40)

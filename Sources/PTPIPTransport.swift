@@ -14,6 +14,9 @@ final class PTPIPTransport: USBTransport {
     private var generation = 0
     private var connectTimeoutWork: DispatchWorkItem?
     private var eventTimeoutWork: DispatchWorkItem?
+    private var reconnectWork: DispatchWorkItem?
+    private var everReady = false
+    private var reconnects = 0
 
     init(host: String) {
         self.host = host
@@ -38,6 +41,8 @@ final class PTPIPTransport: USBTransport {
     override func stop() {
         closed = true
         ready = false
+        reconnectWork?.cancel()
+        reconnectWork = nil
         connectTimeoutWork?.cancel()
         connectTimeoutWork = nil
         eventTimeoutWork?.cancel()
@@ -81,7 +86,9 @@ final class PTPIPTransport: USBTransport {
     private func open(_ channel: String, gen: Int, _ then: @escaping (NWConnection) -> Void) -> NWConnection {
         // A camera access point has no internet, so keep iOS from trying cellular.
         // (Prohibit rather than require Wi-Fi: the phone's own hotspot must still work.)
-        let parameters = NWParameters.tcp
+        let tcp = NWProtocolTCP.Options()
+        tcp.noDelay = true // small PTP requests must not wait on Nagle
+        let parameters = NWParameters(tls: nil, tcp: tcp)
         parameters.prohibitedInterfaceTypes = [.cellular]
         let c = NWConnection(host: NWEndpoint.Host(host), port: 15740, using: parameters)
         c.stateUpdateHandler = { [weak self] state in
@@ -113,11 +120,17 @@ final class PTPIPTransport: USBTransport {
         DebugLog.shared.add("PTP/IP: \(reason)")
         stop()
         onLost?("Wi-Fi: \(reason)")
+        // A dropped session comes back by itself; a camera that never accepted is not hammered.
+        guard everReady, reconnects < 3 else { return }
+        reconnects += 1
+        let work = DispatchWorkItem { [weak self] in self?.start() }
+        reconnectWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: work)
     }
 
     private func write(_ c: NWConnection, _ type: UInt32, _ body: Data) {
-        c.send(content: PTPIPPacket.frame(type, body), completion: .contentProcessed { [weak self] error in
-            if let error = error, let self = self, !self.closed { self.fail(error.localizedDescription) }
+        c.send(content: PTPIPPacket.frame(type, body), completion: .contentProcessed { [weak self, weak c] error in
+            if let error = error, let self = self, !self.closed, c === self.command || c === self.event { self.fail(error.localizedDescription) }
         })
     }
 
@@ -160,7 +173,8 @@ final class PTPIPTransport: USBTransport {
         read(c, gen: gen) { [weak self] type, reply in
             guard let self = self, self.generation == gen, !self.closed else { return }
             guard type == 2, reply.count >= 4 else {
-                self.fail("camera rejected the connection (packet type \(type))")
+                DebugLog.shared.add("PTP/IP: rejected, packet type \(type)")
+                self.fail(type == 5 ? PTPIPPacket.initFailMessage(reply) : "unexpected reply \(type)")
                 return
             }
             let number = reply.le32(0)
@@ -204,6 +218,8 @@ final class PTPIPTransport: USBTransport {
                 self.eventTimeoutWork?.cancel()
                 self.eventTimeoutWork = nil
                 self.ready = true
+                self.everReady = true
+                self.reconnects = 0
                 self.onReady?("Camera at \(self.host)")
             }
         }

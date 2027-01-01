@@ -1,3 +1,9 @@
+## Unreleased: gyro, Wi-Fi, corner buttons
+- Gyroflow log: drift-corrected motion, accelerometer for horizon lock, local-time names, no empty header keys.
+- Wi-Fi: clear refusal messages, auto reconnect, faster small requests.
+- REC and SET fill the notch-side corners; build number above SET.
+- Fixed "Not / repor" in the RES and FPS keys.
+
 ## Unreleased (hud-mode)
 - USB connects by itself at launch; waiting screen with Other and Demo.
 - REC releases autofocus first; the EOS descriptor scan stops when the camera is busy.

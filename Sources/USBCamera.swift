@@ -180,6 +180,7 @@ final class USBCamera: Camera {
     private var link: String { return usb is PTPIPTransport ? "Wi-Fi" : "USB" }
 
     init(transport: USBTransport = USBTransport()) { usb = transport }
+    var isWiFi: Bool { return usb is PTPIPTransport }
     private var queue: [Request] = []
     /// Newest unfinished write per property ID, used to drop stale values.
     private var latestWrite: [UInt32: Int] = [:]
@@ -918,6 +919,7 @@ final class USBCamera: Camera {
             guard let self = self else { return }
             if code != PTPCode.ok {
                 DebugLog.shared.add("Touch AF mode=3 returned \(PTPCode.describe(code)), retrying mode=1")
+                guard code != 0 else { return } // no answer at all: the link is gone
                 self.send(Op.touchAF, [1, cx, cy], highPriority: true, retries: 1) { [weak self] _, code2 in
                     if code2 != PTPCode.ok && code2 != 0 {
                         self?.delegate?.cameraStatus("Camera refused tap position: \(PTPCode.describe(code2)). Try 1-point AF")

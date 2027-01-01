@@ -23,6 +23,8 @@ extension MainViewController {
         next.delegate = self
         picture.image = nil
         connectView.detail = "Switch it on and use the USB cable. Connecting is automatic."
+        connectView.title = (next as? USBCamera)?.isWiFi == true ? "Connecting over Wi-Fi" : "Plug in your R8"
+        if (next as? USBCamera)?.isWiFi == true { connectView.detail = "Keep the camera's Wi-Fi screen open." }
         connectView.setShown(next is USBCamera)
         next.connect()
         camZoom = 1

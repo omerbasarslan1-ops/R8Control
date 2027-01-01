@@ -121,10 +121,12 @@ public final class GyroLogger {
         let headerName = videoFileName ?? fileName
 
         formatter = GyroLogFormatter(orientation: orientation)
+        let fused = motionManager.isDeviceMotionAvailable
         let header = formatter.makeHeader(
             videoFileName: headerName,
             recordedAt: startDate,
-            movieDigitalISEnabled: movieDigitalISEnabled
+            movieDigitalISEnabled: movieDigitalISEnabled,
+            includeAccel: fused
         )
 
         guard FileManager.default.createFile(atPath: targetURL.path, contents: header.data(using: .utf8), attributes: nil),
@@ -144,18 +146,23 @@ public final class GyroLogger {
         // shortcut: CoreMotion max ornekleme hizi donanimda 100 Hz ile sinirlanabilir; gercek cihazda hz olcumuyle teyit edilir.
         let targetHz = selectSafeSampleRateHz()
         activeRateHz = targetHz
-        motionManager.gyroUpdateInterval = 1.0 / Double(targetHz)
-        motionManager.startGyroUpdates(to: queue) { [weak self] data, _ in
-            guard let self = self, let gyro = data else {
-                return
+        if fused {
+            // Device motion is bias-corrected by sensor fusion (raw gyro drifts) and carries gravity.
+            motionManager.deviceMotionUpdateInterval = 1.0 / Double(targetHz)
+            motionManager.startDeviceMotionUpdates(to: queue) { [weak self] motion, _ in
+                guard let m = motion else { return }
+                let g = m.gravity, u = m.userAcceleration, r = m.rotationRate
+                // CoreMotion reads -1 g upward at rest; Gyroflow wants +1.
+                self?.append(GyroSample(timestamp: m.timestamp, gx: r.x, gy: r.y, gz: r.z,
+                                        accel: [-(g.x + u.x), -(g.y + u.y), -(g.z + u.z)]))
             }
-            let sample = GyroSample(
-                timestamp: gyro.timestamp,
-                gx: gyro.rotationRate.x,
-                gy: gyro.rotationRate.y,
-                gz: gyro.rotationRate.z
-            )
-            self.append(sample)
+        } else {
+            motionManager.gyroUpdateInterval = 1.0 / Double(targetHz)
+            motionManager.startGyroUpdates(to: queue) { [weak self] data, _ in
+                guard let gyro = data else { return }
+                self?.append(GyroSample(timestamp: gyro.timestamp, gx: gyro.rotationRate.x,
+                                        gy: gyro.rotationRate.y, gz: gyro.rotationRate.z))
+            }
         }
         #endif
     }
@@ -166,6 +173,7 @@ public final class GyroLogger {
         if motionManager.isGyroActive {
             motionManager.stopGyroUpdates()
         }
+        if motionManager.isDeviceMotionActive { motionManager.stopDeviceMotionUpdates() }
         #endif
 
         var savedURL: URL?

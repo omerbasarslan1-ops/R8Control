@@ -68,6 +68,7 @@ final class HUDControls: UIView {
     private let recHaptic = UINotificationFeedbackGenerator()
     private let recordingBar = UIView()
     private let panel = UIView()
+    private let buildLabel = UILabel()
 
     // Keep the notch rail narrow so the live image starts close to the notch's inner edge.
     var mainSideWidth: CGFloat { return isPad ? 108 : 68 }
@@ -99,10 +100,19 @@ final class HUDControls: UIView {
         setButton.setTitleColor(R8Theme.textPrimary, for: .normal)
 
         panel.isUserInteractionEnabled = false
-        panel.backgroundColor = R8Theme.borderStrong
+        panel.backgroundColor = .black
+        panel.layer.borderWidth = 1
+        panel.layer.borderColor = R8Theme.borderStrong.cgColor
         panel.layer.cornerRadius = 15
         panel.isHidden = true
         addSubview(panel)
+        buildLabel.text = "BUILD\n\(UpdateChecker.build)"
+        buildLabel.numberOfLines = 2
+        buildLabel.textAlignment = .center
+        buildLabel.font = UIFont.systemFont(ofSize: 10, weight: .semibold)
+        buildLabel.textColor = R8Theme.textSecondary
+        buildLabel.isHidden = true
+        addSubview(buildLabel)
         addSubview(mainButton)
         addSubview(recordInfo)
         addSubview(setButton)
@@ -293,9 +303,15 @@ final class HUDControls: UIView {
         let notchLayout = isNotchHUD
         applyVisibility()
         styleKeys(segmented: notchLayout)
+        buildLabel.isHidden = !notchLayout
         if !notchLayout {
-            mainButton.layer.cornerRadius = 6
-            setButton.layer.cornerRadius = 6
+            for button in [mainButton, setButton] {
+                button.layer.cornerRadius = 6
+                button.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
+                button.contentEdgeInsets = .zero
+                button.layer.borderWidth = 1
+            }
+            setButton.backgroundColor = R8Theme.surface
         }
         if notchLayout {
             compactControls = false
@@ -303,18 +319,29 @@ final class HUDControls: UIView {
                 if let button = keys[key] { updateTitle(for: key, button: button) }
             }
 
-            // REC and SET sit in the corners above and below the notch. The 22 pt margin
-            // keeps them clear of the screen's rounded corners.
+            // REC and SET are tabs that fill the screen corners on the notch side. The screen's own
+            // curve rounds the outer corner, so only the inward one is rounded here.
             let strip = notchLeft ? preview.minX : bounds.maxX - preview.maxX
-            let size = min(42, max(36, strip - 5))
-            let buttonX = notchLeft ? strip - size - 1 : bounds.maxX - strip + 1
-            place(mainButton, CGRect(x: buttonX, y: 22, width: size, height: size))
-            place(recordInfo, CGRect(x: buttonX, y: 24 + size, width: size, height: 38))
-            place(setButton, CGRect(x: buttonX, y: bounds.maxY - 22 - size, width: size, height: size))
-            // Round like a camera's buttons; REC squares off while rolling.
-            setButton.layer.cornerRadius = size / 2
-            mainButton.layer.cornerRadius = recording ? 10 : size / 2
-            mainButton.layer.borderColor = (stills ? R8Theme.borderStrong : R8Theme.tallyRed).cgColor
+            let width = min(64, max(48, strip))
+            let tabX = notchLeft ? 0 : bounds.maxX - width
+            let height: CGFloat = 66
+            place(mainButton, CGRect(x: tabX, y: 0, width: width, height: height))
+            place(recordInfo, CGRect(x: tabX, y: height + 4, width: width, height: 38))
+            place(buildLabel, CGRect(x: tabX, y: bounds.maxY - height - 34, width: width, height: 28))
+            place(setButton, CGRect(x: tabX, y: bounds.maxY - height, width: width, height: height))
+            mainButton.layer.maskedCorners = notchLeft ? .layerMaxXMaxYCorner : .layerMinXMaxYCorner
+            setButton.layer.maskedCorners = notchLeft ? .layerMaxXMinYCorner : .layerMinXMinYCorner
+            // Push the words inward, away from the curved corner.
+            let inward: CGFloat = notchLeft ? 8 : 0, outward: CGFloat = notchLeft ? 0 : 8
+            mainButton.contentEdgeInsets = UIEdgeInsets(top: 12, left: inward, bottom: 0, right: outward)
+            setButton.contentEdgeInsets = UIEdgeInsets(top: 0, left: inward, bottom: 12, right: outward)
+            for button in [mainButton, setButton] {
+                button.layer.cornerRadius = 20
+                button.layer.borderWidth = 0
+            }
+            setButton.backgroundColor = R8Theme.surfaceElevated
+            mainButton.backgroundColor = stills ? R8Theme.surfaceElevated : R8Theme.tallyRed
+            mainButton.setTitleColor(.white, for: .normal)
 
             // Everything else goes 2x6 in the space opposite the notch. A very wide picture
             // leaves little room, so the grid keeps a usable width and overlaps its edge.

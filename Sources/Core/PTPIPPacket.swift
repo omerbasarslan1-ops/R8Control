@@ -20,6 +20,16 @@ enum PTPIPPacket {
         return body
     }
 
+    /// Why an Init Fail packet (type 5) refused us.
+    static func initFailMessage(_ body: Data) -> String {
+        let reason = body.count >= 4 ? body.le32(0) : 0
+        switch reason {
+        case 1: return "Camera refused this device. It may be paired with another one: add a new connection on the camera, then retry."
+        case 2: return "Camera is busy with another connection. Close it there, then retry."
+        default: return "Camera refused the connection (reason \(reason)). Check the camera's Wi-Fi screen."
+        }
+    }
+
     /// Turns a response packet body into the USB-style response container, or nil
     /// when it is short or belongs to another transaction.
     static func response(from body: Data, transaction: UInt32) -> Data? {

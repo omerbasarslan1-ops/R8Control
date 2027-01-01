@@ -12,6 +12,7 @@ extension MainViewController {
     /// "4K 29.97p" -> ("4K", "29.97p")
     func formatParts(_ name: String) -> (size: String, rate: String) {
         let base = name.components(separatedBy: " (option")[0]
+        guard base != "Not reported" else { return ("--", "--") }
         guard let cut = base.range(of: " ", options: .backwards) else { return ("--", "--") }
         return (String(base[..<cut.lowerBound]), String(base[cut.upperBound...]))
     }
