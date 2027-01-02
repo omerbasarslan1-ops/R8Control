@@ -59,16 +59,24 @@ final class CaptureBundleTests: XCTestCase {
         XCTAssertTrue(fm.fileExists(atPath: result.folder.appendingPathComponent(result.manifest.files["proxy"]!).path))
     }
 
-    func testPackBlockedWhileRecording() {
+    func testPackBlockedWhileRecordingOrUnfinished() {
         let tmp = FileManager.default.temporaryDirectory
             .appendingPathComponent("bundle_block_\(UUID().uuidString)", isDirectory: true)
         let packer = CaptureBundlePacker(rootDirectory: tmp)
+
         let openTake = ShotTake(id: "take_active_001", takeNumber: 1, startTime: Date())
+        XCTAssertThrowsError(try packer.pack(take: openTake, guardState: ExportGuard())) { error in
+            guard case CaptureBundleError.exportBlocked(.activeClipUnfinished("take_active_001")) = error else {
+                return XCTFail("Unexpected error: \(error)")
+            }
+        }
 
+        let start = Date(timeIntervalSince1970: 1_700_000_600)
+        let finalizedTake = ShotTake(id: "take_done_001", takeNumber: 1, startTime: start, endTime: start.addingTimeInterval(4.0))
         var guardState = ExportGuard()
-        guardState.recordingStarted(activeClipName: openTake.id)
+        guardState.recordingStarted(activeClipName: "take_other_002")
 
-        XCTAssertThrowsError(try packer.pack(take: openTake, guardState: guardState)) { error in
+        XCTAssertThrowsError(try packer.pack(take: finalizedTake, guardState: guardState)) { error in
             guard case CaptureBundleError.exportBlocked(.cameraRecordingInProgress) = error else {
                 return XCTFail("Unexpected error: \(error)")
             }
