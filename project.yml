@@ -3,15 +3,18 @@ targets:
   R8Control:
     type: application
     platform: iOS
+    # USB PTP requires iOS 15.2+ (guarded at runtime); 12.0 stays enabled for Wi-Fi/Demo.
     deploymentTarget: "12.0"
     sources:
       - Sources
       - Support/LaunchScreen.storyboard
+      - Support/Assets.xcassets
     scheme: {}
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.omer.r8control
         INFOPLIST_FILE: Support/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_VERSION: "5.0"
         SWIFT_OBJC_BRIDGING_HEADER: Sources/Bridge.h
         TARGETED_DEVICE_FAMILY: "1,2"
