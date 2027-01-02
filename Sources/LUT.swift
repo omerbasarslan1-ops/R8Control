@@ -15,8 +15,16 @@ final class LUTManager {
 
     private let context: CIContext
     private let colorSpace = CGColorSpaceCreateDeviceRGB()
-    private(set) var availableLUTs: [String] = []
+    private let stateLock = NSLock()
+    private let renderLock = NSLock()
+    private var _availableLUTs: [String] = []
     private var cache: [String: CubeLUT] = [:]
+
+    var availableLUTs: [String] {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return _availableLUTs
+    }
 
     static let offName = "OFF"
     static let clog3BuiltInName = "C-Log3→709"
@@ -51,7 +59,9 @@ final class LUTManager {
                 .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
             names.append(contentsOf: files)
         }
-        availableLUTs = names
+        stateLock.lock()
+        _availableLUTs = names
+        stateLock.unlock()
     }
 
     func isCustomLUT(_ name: String) -> Bool {
@@ -60,8 +70,7 @@ final class LUTManager {
 
     func importCube(from sourceURL: URL) -> Result<String, Error> {
         let accessed = sourceURL.startAccessingSecurityScopedResource()
-        defer { if accessed { sourceURL.stopAccessingSecurityScopedResource() } }
-
+        defer { if accessed { sourceURL.stopAccessingSecurityScopedResource() } }\n
         do {
             let content = try String(contentsOf: sourceURL, encoding: .utf8)
             let baseName = sourceURL.deletingPathExtension().lastPathComponent
@@ -72,7 +81,9 @@ final class LUTManager {
                 try FileManager.default.removeItem(at: dest)
             }
             try content.write(to: dest, atomically: true, encoding: .utf8)
+            stateLock.lock()
             cache[safeName] = parsed
+            stateLock.unlock()
             reloadList()
             return .success(safeName)
         } catch {
@@ -84,33 +95,57 @@ final class LUTManager {
         guard isCustomLUT(name) else { return }
         let dest = directory.appendingPathComponent("\(name).cube")
         try? FileManager.default.removeItem(at: dest)
+        stateLock.lock()
         cache.removeValue(forKey: name)
+        stateLock.unlock()
         reloadList()
     }
 
     func loadLUT(named name: String) -> CubeLUT? {
         if name == Self.offName { return nil }
-        if let cached = cache[name] { return cached }
+        stateLock.lock()
+        if let cached = cache[name] {
+            stateLock.unlock()
+            return cached
+        }
+        stateLock.unlock()
+
+        let loaded: CubeLUT?
         if Self.builtInNames.contains(name) && name != Self.offName {
-            let lut = (name == Self.clog3BuiltInName || name == Self.clog3CinemaGamutName)
+            loaded = (name == Self.clog3BuiltInName || name == Self.clog3CinemaGamutName)
                 ? Self.makeBuiltInCLog3To709(cinemaGamut: name == Self.clog3CinemaGamutName)
                 : Self.makeStylizedLUT(name: name)
-            cache[name] = lut
-            return lut
+        } else {
+            let url = directory.appendingPathComponent("\(name).cube")
+            if let text = try? String(contentsOf: url, encoding: .utf8),
+               let parsed = try? Self.parseCube(text, name: name) {
+                loaded = parsed
+            } else {
+                loaded = nil
+            }
         }
-        let url = directory.appendingPathComponent("\(name).cube")
-        guard let text = try? String(contentsOf: url, encoding: .utf8),
-              let parsed = try? Self.parseCube(text, name: name) else { return nil }
-        cache[name] = parsed
-        return parsed
+
+        if let lut = loaded {
+            stateLock.lock()
+            cache[name] = lut
+            stateLock.unlock()
+        }
+        return loaded
     }
 
     /// Applies the selected 3D LUT with 0...1 intensity using Core Image's hardware-accelerated color cube.
     func apply(_ image: CGImage, lutName: String, intensity: Float) -> CGImage {
         let clamped = max(0, min(1, intensity))
         guard clamped > 0.001, let lut = loadLUT(named: lutName) else { return image }
+        let expectedBytes = lut.dimension * lut.dimension * lut.dimension * 4 * MemoryLayout<Float>.size
+        guard lut.dimension >= 2, lut.dimension <= 64, lut.data.count == expectedBytes else { return image }
+
+        renderLock.lock()
+        defer { renderLock.unlock() }
+
         let baseCI = CIImage(cgImage: image)
-        guard let filter = CIFilter(name: "CIColorCubeWithColorSpace") else { return image }
+        guard !baseCI.extent.isEmpty,
+              let filter = CIFilter(name: "CIColorCubeWithColorSpace") else { return image }
         filter.setValue(lut.dimension, forKey: "inputCubeDimension")
         filter.setValue(lut.data, forKey: "inputCubeData")
         filter.setValue(colorSpace, forKey: "inputColorSpace")
@@ -218,7 +253,6 @@ final class LUTManager {
         }
 
         func linearToRec709(_ lin: Float) -> Float {
-            // Pure neutral Rec.709 OETF with gentle highlight shoulder (no color cast/tilt)
             let v = max(0.0, lin)
             let mapped = v <= 0.8 ? v : (0.8 + (v - 0.8) / (1.0 + (v - 0.8) * 1.4))
             let c = max(0.0, min(1.0, mapped))
@@ -226,7 +260,6 @@ final class LUTManager {
             return 1.099 * pow(c, 0.45) - 0.099
         }
 
-        // In .cube / CIColorCube order: R varies fastest, then G, then B.
         for bi in 0..<size {
             for gi in 0..<size {
                 for ri in 0..<size {
@@ -239,7 +272,6 @@ final class LUTManager {
                     var lb = clog3ToLinear(bIn)
 
                     if cinemaGamut {
-                        // Gentle Cinema Gamut -> Rec.709 conversion (only when camera gamut is Cinema Gamut)
                         let r709 = 1.24 * lr - 0.18 * lg - 0.06 * lb
                         let g709 = -0.06 * lr + 1.11 * lg - 0.05 * lb
                         let b709 = -0.01 * lr - 0.09 * lg + 1.10 * lb
@@ -334,6 +366,8 @@ final class LUTStudioViewController: UIViewController, UICollectionViewDataSourc
     private var splitEnabled: Bool
     private let sampleImage: CGImage?
     private var thumbCache: [String: UIImage] = [:]
+    private let thumbQueue = DispatchQueue(label: "com.r8control.lut.thumbnails", qos: .userInitiated)
+    private var pendingThumbs: Set<String> = []
 
     var onSelect: ((String) -> Void)?
     var onIntensityChange: ((Float) -> Void)?
@@ -351,11 +385,35 @@ final class LUTStudioViewController: UIViewController, UICollectionViewDataSourc
     private let slider = UISlider()
     private var collection: UICollectionView!
 
+    private static func downsampleCGImage(_ image: CGImage, maxDimension: Int = 320) -> CGImage? {
+        let w = image.width
+        let h = image.height
+        guard w > 0, h > 0 else { return nil }
+        let longest = max(w, h)
+        if longest <= maxDimension { return image }
+        let scale = CGFloat(maxDimension) / CGFloat(longest)
+        let nw = max(1, Int(CGFloat(w) * scale))
+        let nh = max(1, Int(CGFloat(h) * scale))
+        let cs = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil,
+            width: nw,
+            height: nh,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: cs,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return image }
+        ctx.interpolationQuality = .low
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: nw, height: nh))
+        return ctx.makeImage() ?? image
+    }
+
     init(selected: String, intensity: Float, splitEnabled: Bool, sampleImage: CGImage?) {
         self.selectedName = selected
         self.intensity = intensity
         self.splitEnabled = splitEnabled
-        self.sampleImage = sampleImage
+        self.sampleImage = sampleImage.flatMap { Self.downsampleCGImage($0, maxDimension: 320) }
         super.init(nibName: nil, bundle: nil)
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -387,6 +445,8 @@ final class LUTStudioViewController: UIViewController, UICollectionViewDataSourc
             self.onDeleteTap?(name)
             LUTManager.shared.reloadList()
             self.luts = LUTManager.shared.availableLUTs
+            self.thumbCache.removeValue(forKey: name)
+            self.pendingThumbs.remove(name)
             self.selectedName = LUTManager.offName
             self.deleteBtn.isHidden = true
             self.collection.reloadData()
@@ -443,19 +503,26 @@ final class LUTStudioViewController: UIViewController, UICollectionViewDataSourc
     }
 
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
-        let cell = collectionView.dequeueReusableCell(withReuseIdentifier: LUTCell.reuseId, for: indexPath) as! LUTCell
+        guard let cell = collectionView.dequeueReusableCell(withReuseIdentifier: LUTCell.reuseId, for: indexPath) as? LUTCell else {
+            return UICollectionViewCell()
+        }
+        guard indexPath.item >= 0, indexPath.item < luts.count else { return cell }
         let name = luts[indexPath.item]
         cell.configure(name: name, selected: name == selectedName, image: thumbCache[name])
-        if thumbCache[name] == nil, let src = sampleImage {
-            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        if thumbCache[name] == nil, !pendingThumbs.contains(name), let src = sampleImage {
+            pendingThumbs.insert(name)
+            thumbQueue.async { [weak self] in
                 let small = LUTManager.shared.thumbnail(for: src, lutName: name)
                 DispatchQueue.main.async {
                     guard let self = self else { return }
+                    self.pendingThumbs.remove(name)
                     self.thumbCache[name] = small
-                    if let idx = self.luts.firstIndex(of: name),
-                       let visible = self.collection.cellForItem(at: IndexPath(item: idx, section: 0)) as? LUTCell {
-                        visible.setPreview(small)
+                    guard let idx = self.luts.firstIndex(of: name),
+                          idx < self.collection.numberOfItems(inSection: 0),
+                          let visible = self.collection.cellForItem(at: IndexPath(item: idx, section: 0)) as? LUTCell else {
+                        return
                     }
+                    visible.setPreview(small)
                 }
             }
         }
@@ -475,7 +542,12 @@ final class LUTStudioViewController: UIViewController, UICollectionViewDataSourc
         deleteBtn.isHidden = !LUTManager.shared.isCustomLUT(selectedName)
         UISelectionFeedbackGenerator().selectionChanged()
         onSelect?(selectedName)
-        collectionView.reloadData()
+        for visiblePath in collectionView.indexPathsForVisibleItems {
+            guard visiblePath.item >= 0, visiblePath.item < luts.count,
+                  let cell = collectionView.cellForItem(at: visiblePath) as? LUTCell else { continue }
+            let name = luts[visiblePath.item]
+            cell.configure(name: name, selected: name == selectedName, image: thumbCache[name])
+        }
     }
 }
 
