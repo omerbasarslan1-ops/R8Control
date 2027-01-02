@@ -210,6 +210,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         picker.isHidden = true
         picker.alpha = 0
         buildButtons()
+        restorePersistedLUT()
 
         // Single tap on picture = Touch AF; Double tap = toggle fullscreen HUD.
         let doubleTap = UITapGestureRecognizer(target: self, action: #selector(toggleHUD))
