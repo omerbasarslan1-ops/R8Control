@@ -70,7 +70,8 @@ final class LUTManager {
 
     func importCube(from sourceURL: URL) -> Result<String, Error> {
         let accessed = sourceURL.startAccessingSecurityScopedResource()
-        defer { if accessed { sourceURL.stopAccessingSecurityScopedResource() } }\n
+        defer { if accessed { sourceURL.stopAccessingSecurityScopedResource() } }
+
         do {
             let content = try String(contentsOf: sourceURL, encoding: .utf8)
             let baseName = sourceURL.deletingPathExtension().lastPathComponent
