@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="assets/logo.svg" alt="R8 Control Logo" width="140" height="140" />
+  <img src="assets/logo.svg" alt="R8 Control Logo" width="112" height="112" />
 
   <h1>R8 Control</h1>
   <p><strong>Canon EOS R8 monitor and remote control app for iOS &amp; iPadOS</strong></p>
@@ -19,6 +19,7 @@
 ## Features
 
 - **Live View** — Real-time camera preview over USB, Wi-Fi, or Bluetooth
+- **Auto-Connect** — Automatically reconnects to your camera when available
 - **Camera Controls** — ISO, shutter speed, aperture, white balance, Kelvin, and exposure compensation (EV)
 - **Monitoring Assists** — Zebra, focus peaking, false color, monochrome, histogram, and waveform
 - **Image Stabilization & Video System** — IS toggle and NTSC / PAL selection (USB & Wi-Fi)
@@ -30,9 +31,10 @@
 
 ## Connect
 
-The app launches in **Demo Mode**. Tap **CONNECT** to pair with your Canon EOS R8:
+The app launches in **Demo Mode** and supports **auto-connect** once configured. Tap **CONNECT** to pair manually:
 
-- **USB (recommended):** Set camera menu → *Choose USB connection app* → **Canon app(s) for iPhone**. Close Canon Camera Connect and switch to Movie mode for recording. Requires **iOS 15.2+**.
+- **USB (recommended):** On the camera, go to *Menu* → *Choose USB connection app* → select **PC / Canon control on PC mode** (**not** *Canon app(s) for iPhone*). Close Canon Camera Connect and switch to Movie mode for recording. Requires **iOS 15.2+**.
+  - If the camera does not connect over PTP, **unplug the USB cable from the camera and plug it back in**.
 - **Wi-Fi:** Enable **CCAPI** on the camera with authentication turned off, then enter the camera's IP address.
 - **Bluetooth:** Pair as a wireless remote (BR-E1 protocol; shutter and record only, no live view).
 
@@ -84,7 +86,7 @@ xcodebuild -project R8Control.xcodeproj -scheme R8Control -configuration Debug \
 
 ## Troubleshooting
 
-- **USB not detected:** Confirm the camera is in Movie mode, *Choose USB connection app* is set to a Canon app, and Canon Camera Connect is completely closed.
+- **USB / PTP not connecting:** Make sure *Choose USB connection app* on the camera is set to **PC / Canon control on PC mode** (not the iPhone option), close Canon Camera Connect, and **unplug the USB cable from the camera and plug it back in**.
 - **Wi-Fi connection fails:** Verify CCAPI is activated on the camera, authentication is disabled, and the IP address matches.
 - **Recording refused:** Switch the camera to Movie mode first, then tap **MOVIE MODE** inside the app.
 - **No live view over Bluetooth:** Expected — the BR-E1 protocol only supports shutter and record triggers.

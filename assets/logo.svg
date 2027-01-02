@@ -1,16 +1,8 @@
-<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <rect width="512" height="512" rx="112" fill="#141416"/>
-  <rect x="1.5" y="1.5" width="509" height="509" rx="110.5" stroke="#2C2C2E" stroke-width="3"/>
-
-  <!-- Minimal viewfinder corner brackets -->
-  <path d="M96 144V104C96 99.5817 99.5817 96 104 96H144" stroke="#6E6E73" stroke-width="10" stroke-linecap="square"/>
-  <path d="M368 96H408C412.418 96 416 99.5817 416 104V144" stroke="#6E6E73" stroke-width="10" stroke-linecap="square"/>
-  <path d="M96 368V408C96 412.418 99.5817 416 104 416H144" stroke="#6E6E73" stroke-width="10" stroke-linecap="square"/>
-  <path d="M368 416H408C412.418 416 416 412.418 416 408V368" stroke="#6E6E73" stroke-width="10" stroke-linecap="square"/>
-
-  <!-- Simple flat record dot -->
-  <circle cx="384" cy="128" r="18" fill="#E53935"/>
-
-  <!-- Clean flat R8 wordmark -->
-  <text x="256" y="302" text-anchor="middle" fill="#F5F5F7" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif" font-size="168" font-weight="700" letter-spacing="-8">R8</text>
+<svg width="256" height="256" viewBox="0 0 256 256" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="256" height="256" rx="56" fill="#0D1117"/>
+  <rect x="0.75" y="0.75" width="254.5" height="254.5" rx="55.25" stroke="#30363D" stroke-width="1.5"/>
+  <path d="M52 100C52 93.3726 57.3726 88 64 88H88L98 70H158L168 88H192C198.627 88 204 93.3726 204 100V172C204 178.627 198.627 184 192 184H64C57.3726 184 52 178.627 52 172V100Z" stroke="#E6EDF3" stroke-width="8" stroke-linejoin="round"/>
+  <circle cx="128" cy="136" r="32" stroke="#E6EDF3" stroke-width="8"/>
+  <circle cx="128" cy="136" r="14" stroke="#8B949E" stroke-width="5"/>
+  <circle cx="182" cy="108" r="6" fill="#F85149"/>
 </svg>
