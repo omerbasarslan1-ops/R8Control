@@ -408,12 +408,14 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     }
 
     func cameraStatus(_ text: String) {
+        CameraRelayServer.shared.broadcastStatus(text)
         if !connectView.isHidden { connectView.detail = text }
         status.text = text
         if hudMode == .sidePanels { showToast(text) }
     }
 
     func cameraModeChanged() {
+        CameraRelayServer.shared.broadcastModeChanged()
         syncVideoFormatSetting()
         refreshHUDRailLabels()
     }
@@ -470,6 +472,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
     }
 
     func cameraTelemetry(_ telemetry: CameraTelemetry) {
+        CameraRelayServer.shared.broadcastTelemetry(telemetry)
         latestTelemetry = telemetry
         let low = telemetry.batteryLevelText == "LOW"
         if low && !warnedCameraBattery { showWarning("Camera battery LOW") }
@@ -489,6 +492,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         let old = states[setting]
         if old?.current == state.current && old?.options == state.options { return }
         states[setting] = state
+        CameraRelayServer.shared.broadcastSetting(setting, state)
         rebuildSettings()
         if openSetting == setting { rebuildPicker() }
         let elapsed = recordStart.map { max(0, Int(Date().timeIntervalSince($0))) } ?? 0
@@ -504,6 +508,7 @@ final class MainViewController: UIViewController, CameraDelegate, UIDocumentPick
         recording = on
         RecordingCue.shared.play(started: on)
         R8FeatureHub.shared.handleRecordingState(isRecording: on)
+        CameraRelayServer.shared.broadcastRecording(on)
         personDetector.notifyExternalRecordingState(on)
         recordStart = on ? Date() : nil
         recordButton.setTitle(on ? "■ STOP" : "● REC", for: .normal)

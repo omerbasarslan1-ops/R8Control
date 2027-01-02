@@ -46,6 +46,7 @@ extension MainViewController {
         present(sheet, animated: true)
     }
     func cameraFrame(_ jpeg: Data) {
+        if CameraRelayServer.shared.hasClients { CameraRelayServer.shared.broadcastFrame(jpeg) }
         // Keep the newest frame that arrives while one is being drawn instead of dropping it.
         if processing { waitingFrame = jpeg; return }
         processing = true
