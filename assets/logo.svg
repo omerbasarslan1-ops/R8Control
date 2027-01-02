@@ -1,0 +1,67 @@
+<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E1E22"/>
+      <stop offset="100%" stop-color="#0B0B0D"/>
+    </linearGradient>
+    <linearGradient id="bezel" x1="112" y1="112" x2="400" y2="400" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3A3A40"/>
+      <stop offset="50%" stop-color="#141417"/>
+      <stop offset="100%" stop-color="#2D2D33"/>
+    </linearGradient>
+    <radialGradient id="glass" cx="38%" cy="32%" r="65%">
+      <stop offset="0%" stop-color="#383842"/>
+      <stop offset="55%" stop-color="#121216"/>
+      <stop offset="100%" stop-color="#050507"/>
+    </radialGradient>
+    <linearGradient id="crimson" x1="120" y1="120" x2="392" y2="392" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF453A"/>
+      <stop offset="50%" stop-color="#D91E18"/>
+      <stop offset="100%" stop-color="#9E110E"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Outer rounded square icon -->
+  <rect x="24" y="24" width="464" height="464" rx="108" fill="url(#bg)"/>
+  <rect x="25.5" y="25.5" width="461" height="461" rx="106.5" stroke="#2F2F35" stroke-width="3"/>
+
+  <!-- Subtle viewfinder corner brackets -->
+  <path d="M84 128V100C84 91.163 91.163 84 100 84H128" stroke="#9EA0A8" stroke-width="8" stroke-linecap="round" opacity="0.65"/>
+  <path d="M384 84H412C420.837 84 428 91.163 428 100V128" stroke="#9EA0A8" stroke-width="8" stroke-linecap="round" opacity="0.65"/>
+  <path d="M84 384V412C84 420.837 91.163 428 100 428H128" stroke="#9EA0A8" stroke-width="8" stroke-linecap="round" opacity="0.65"/>
+  <path d="M384 428H412C420.837 428 428 420.837 428 412V384" stroke="#9EA0A8" stroke-width="8" stroke-linecap="round" opacity="0.65"/>
+
+  <!-- Machined outer lens barrel -->
+  <circle cx="256" cy="256" r="158" fill="url(#bezel)" stroke="#09090B" stroke-width="4"/>
+  <circle cx="256" cy="256" r="144" fill="#111114" stroke="#2A2A30" stroke-width="2"/>
+
+  <!-- Canon-inspired crimson accent ring -->
+  <circle cx="256" cy="256" r="130" stroke="url(#crimson)" stroke-width="7"/>
+
+  <!-- Lens focus ticks -->
+  <g stroke="#8E9098" stroke-width="2.5" stroke-linecap="round" opacity="0.55">
+    <line x1="256" y1="108" x2="256" y2="117"/>
+    <line x1="256" y1="395" x2="256" y2="404"/>
+    <line x1="108" y1="256" x2="117" y2="256"/>
+    <line x1="395" y1="256" x2="404" y2="256"/>
+  </g>
+
+  <!-- Inner lens glass element -->
+  <circle cx="256" cy="256" r="102" fill="url(#glass)" stroke="#2E2E35" stroke-width="3"/>
+  <circle cx="256" cy="256" r="82" stroke="#1E1E24" stroke-width="2"/>
+
+  <!-- Clean 6-blade geometric aperture emblem -->
+  <g stroke="#C8CBD2" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" opacity="0.92">
+    <line x1="256" y1="202" x2="296" y2="262"/>
+    <line x1="302.8" y1="229" x2="276" y2="290"/>
+    <line x1="302.8" y1="283" x2="236" y2="290"/>
+    <line x1="256" y1="310" x2="216" y2="250"/>
+    <line x1="209.2" y1="283" x2="236" y2="222"/>
+    <line x1="209.2" y1="229" x2="276" y2="222"/>
+  </g>
+  <circle cx="256" cy="256" r="56" stroke="#C8CBD2" stroke-width="3.5" opacity="0.7"/>
+  <circle cx="256" cy="256" r="10" fill="#FF3B30"/>
+
+  <!-- Subtle diagonal glass sheen -->
+  <path d="M188 206C204 182 230 168 258 168C276 168 293 174 306 184" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" opacity="0.12"/>
+</svg>
