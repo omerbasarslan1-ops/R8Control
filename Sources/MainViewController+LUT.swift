@@ -7,8 +7,33 @@ import ImageIO
 import UniformTypeIdentifiers
 #endif
 
+private enum LUTPrefsKeys {
+    static let name = "r8.lutName"
+    static let intensity = "r8.lutIntensity"
+}
+
 extension MainViewController {
-    // MARK: LUT Loading
+    // MARK: LUT Loading & Persistence
+    func restorePersistedLUT() {
+        LUTManager.shared.reloadList()
+        let savedName = UserDefaults.standard.string(forKey: LUTPrefsKeys.name) ?? LUTManager.offName
+        let validName = LUTManager.shared.availableLUTs.contains(savedName) ? savedName : LUTManager.offName
+        let savedIntensity: Float
+        if UserDefaults.standard.object(forKey: LUTPrefsKeys.intensity) != nil {
+            savedIntensity = max(0, min(1, UserDefaults.standard.float(forKey: LUTPrefsKeys.intensity)))
+        } else {
+            savedIntensity = assists.lutIntensity
+        }
+        assists.lutIntensity = savedIntensity
+        selectLUT(validName)
+    }
+
+    func persistLUTIntensity(_ value: Float) {
+        let clamped = max(0, min(1, value))
+        assists.lutIntensity = clamped
+        UserDefaults.standard.set(clamped, forKey: LUTPrefsKeys.intensity)
+    }
+
     func presentLUTMenu() {
         let vc = LUTStudioViewController(
             selected: assists.lutName,
@@ -21,14 +46,13 @@ extension MainViewController {
             self?.refreshHUDRailLabels()
         }
         vc.onIntensityChange = { [weak self] val in
-            self?.assists.lutIntensity = val
+            self?.persistLUTIntensity(val)
         }
         vc.onSplitToggle = { [weak self] on in
             self?.lutSplitEnabled = on
             self?.lutSplitLine.isHidden = !on
         }
-        vc.onImportTap = { [weak self] in self?.openLUTPicker() }
-        vc.onDeleteTap = { [weak self] name in
+        vc.onImportTap = { [weak self] in self?.openLUTPicker() }\n        vc.onDeleteTap = { [weak self] name in
             LUTManager.shared.deleteCustomLUT(named: name)
             self?.selectLUT(LUTManager.offName)
         }
@@ -69,6 +93,7 @@ extension MainViewController {
 
     func selectLUT(_ name: String) {
         assists.lutName = name
+        UserDefaults.standard.set(name, forKey: LUTPrefsKeys.name)
         let short = name.count > 8 ? String(name.prefix(8)) : name
         lutButton.setTitle("LUT\n\(short)", for: .normal)
         lutButton.isOn = name != LUTManager.offName
@@ -79,7 +104,7 @@ extension MainViewController {
         let alert = UIAlertController(title: "LUT Intensity", message: "Choose strength", preferredStyle: .alert)
         for pct in [25, 50, 75, 100] {
             alert.addAction(UIAlertAction(title: "\(pct)%", style: .default) { [weak self] _ in
-                self?.assists.lutIntensity = Float(pct) / 100.0
+                self?.persistLUTIntensity(Float(pct) / 100.0)
                 self?.status.text = "LUT intensity: \(pct)%"
             })
         }
