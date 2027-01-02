@@ -52,7 +52,8 @@ extension MainViewController {
             self?.lutSplitEnabled = on
             self?.lutSplitLine.isHidden = !on
         }
-        vc.onImportTap = { [weak self] in self?.openLUTPicker() }\n        vc.onDeleteTap = { [weak self] name in
+        vc.onImportTap = { [weak self] in self?.openLUTPicker() }
+        vc.onDeleteTap = { [weak self] name in
             LUTManager.shared.deleteCustomLUT(named: name)
             self?.selectLUT(LUTManager.offName)
         }
