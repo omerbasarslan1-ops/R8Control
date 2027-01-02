@@ -395,6 +395,42 @@ extension MainViewController {
                     R8FeatureHub.shared.setExternalTally(!R8FeatureHub.shared.externalMonitorConfig.showRecordingTally)
                 },
                 SettingsRow(
+                    title: "Director Web Monitor (Safari)",
+                    hint: WebMonitorServer.shared.urlString ?? "Stream live feed + REC tally to iPad/Mac Safari (no app needed).",
+                    value: WebMonitorServer.shared.isRunning ? "On" : "Off",
+                    locked: nil
+                ) { _, _ in
+                    if WebMonitorServer.shared.isRunning {
+                        WebMonitorServer.shared.stop()
+                    } else {
+                        _ = WebMonitorServer.shared.start()
+                    }
+                },
+                SettingsRow(
+                    title: "Shot Log / Slate (CSV)",
+                    hint: "Recorded takes: \(R8FeatureHub.shared.shotLogStore.takes.count). Tap to share CSV.",
+                    value: "Export",
+                    locked: nil
+                ) { host, cell in
+                    let csv = R8FeatureHub.shared.shotLogStore.exportCSV()
+                    let url = FileManager.default.temporaryDirectory.appendingPathComponent("r8_shot_log.csv")
+                    try? csv.data(using: .utf8)?.write(to: url, options: .atomic)
+                    let vc = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+                    vc.popoverPresentationController?.sourceView = cell
+                    vc.popoverPresentationController?.sourceRect = cell.bounds
+                    host.present(vc, animated: true)
+                },
+                SettingsRow(
+                    title: "Circle Last Take",
+                    hint: R8FeatureHub.shared.shotLogStore.takes.last.map { "Latest: \($0.id)" } ?? "No takes recorded yet.",
+                    value: (R8FeatureHub.shared.shotLogStore.takes.last?.isCircleTake ?? false) ? "Circled" : "Mark",
+                    locked: R8FeatureHub.shared.shotLogStore.takes.isEmpty ? "Record a take first" : nil
+                ) { _, _ in
+                    if let last = R8FeatureHub.shared.shotLogStore.takes.last {
+                        _ = R8FeatureHub.shared.shotLogStore.toggleCircleTake(id: last.id)
+                    }
+                },
+                SettingsRow(
                     title: "ERR70 Black-Box Report",
                     hint: "Buffered events: \(R8FeatureHub.shared.err70LogBuffer.count). Tap to share diagnostic report.",
                     value: "Share",

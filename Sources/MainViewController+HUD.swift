@@ -99,6 +99,9 @@ extension MainViewController {
                 if ExternalMonitor.shared.isConnected {
                     ExternalMonitor.shared.updateFrame(UIImage(cgImage: r.image), squeeze: self.squeeze, flipped: self.flipped)
                 }
+                if WebMonitorServer.shared.isRunning && WebMonitorServer.shared.hasConnectedClients {
+                    WebMonitorServer.shared.updateFrame(cgImage: r.image)
+                }
                 let size = CGSize(width: original.width, height: original.height)
                 if size != self.imageSize { self.imageSize = size; self.view.setNeedsLayout(); self.layoutPicture() }
             }

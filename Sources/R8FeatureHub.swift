@@ -18,7 +18,10 @@ final class R8FeatureHub {
     var focusPullCurve: FocusPullCurve
     let intervalPowerSaver: IntervalPowerSaver
     var externalMonitorConfig: ExternalMonitorConfig
+    let shotLogStore: ShotLogStore
+    let captureBundlePacker: CaptureBundlePacker
     private(set) var lastGyroLogURL: URL?
+    private(set) var lastBundleFolderURL: URL?
 
     private init() {
         let defaults = UserDefaults.standard
@@ -59,6 +62,12 @@ final class R8FeatureHub {
             tallyBorderWidth: 6.0
         )
 
+        let shotDir = docs.appendingPathComponent("ShotLogs", isDirectory: true)
+        try? FileManager.default.createDirectory(at: shotDir, withIntermediateDirectories: true, attributes: nil)
+        self.shotLogStore = ShotLogStore(storageURL: shotDir.appendingPathComponent("takes.json"))
+        let bundleDir = docs.appendingPathComponent("CaptureBundles", isDirectory: true)
+        try? FileManager.default.createDirectory(at: bundleDir, withIntermediateDirectories: true, attributes: nil)
+        self.captureBundlePacker = CaptureBundlePacker(rootDirectory: bundleDir)
         prepareGyroLogsDirectory()
         err70LogBuffer.append(category: .state, message: "R8FeatureHub ready (gyro=\(gyroEnabled ? "on" : "off"), \(orientation.rawValue))")
     }
@@ -110,10 +119,25 @@ final class R8FeatureHub {
         if isRecording {
             prepareGyroLogsDirectory()
             exportGuard.recordingStarted(activeClipName: videoFileName)
+            shotLogStore.startTake(note: videoFileName ?? "")
+            WebMonitorServer.shared.updateRecordingState(isRecording: true)
             err70LogBuffer.append(category: .state, message: "REC START \(videoFileName ?? "")")
         } else {
             exportGuard.recordingStopped()
+            let finishedTake = shotLogStore.stopActiveTake()
+            WebMonitorServer.shared.updateRecordingState(isRecording: false)
             err70LogBuffer.append(category: .state, message: "REC STOP \(videoFileName ?? "")")
+            if let finished = finishedTake {
+                let gyroBytes = lastGyroLogURL.flatMap { try? Data(contentsOf: $0) }
+                let packed = try? captureBundlePacker.pack(
+                    take: finished,
+                    gyroData: gyroBytes,
+                    shotLogCSV: shotLogStore.exportCSV(),
+                    shotLogJSON: try? shotLogStore.exportJSON(),
+                    guardState: exportGuard
+                )
+                lastBundleFolderURL = packed?.folder
+            }
         }
         if gyroLogger.isEnabled {
             if isRecording {
