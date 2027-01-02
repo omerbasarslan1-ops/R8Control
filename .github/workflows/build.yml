@@ -1,16 +1,24 @@
 name: Build IPA
 on:
   push:
+    branches-ignore: [ui-shots]
     paths-ignore:
       - 'README.md'
       - 'assets/**'
   workflow_dispatch:
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-15-intel
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 20
+      - name: Unit tests
+        run: swift test
       - run: brew install xcodegen
+      - run: /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ github.run_number }}" Support/Info.plist
       - run: xcodegen generate
       - name: Build (unsigned)
         run: |
@@ -30,3 +38,15 @@ jobs:
         with:
           name: R8Control-ipa
           path: R8Control.ipa
+      - name: Stamp handoff
+        run: |
+          {
+            cat HANDOFF.md
+            printf '\n## This build\n- Build %s, commit %s, %s\n\n## Recent commits\n' "${{ github.run_number }}" "${GITHUB_SHA:0:7}" "$(date -u +%F)"
+            git log -10 --pretty='- %h %s'
+          } > build/HANDOFF.md
+      - name: Publish release
+        if: github.ref == 'refs/heads/v5'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "build-${{ github.run_number }}" R8Control.ipa build/HANDOFF.md --target "$GITHUB_SHA" --title "R8 Control $(cat VERSION) (build ${{ github.run_number }})" --notes "Install R8Control.ipa with Sideloadly."
