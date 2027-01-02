@@ -20,10 +20,12 @@ final class WebMonitorProtocolTests: XCTestCase {
 
         let jpeg = Data([0xFF, 0xD8, 0xFF, 0xD9])
         let packet = WebMonitorProtocol.mjpegFramePacket(jpegData: jpeg)
-        let prefix = String(data: packet.prefix(80), encoding: .utf8)!
-        XCTAssertTrue(prefix.contains("--r8control_frame"))
-        XCTAssertTrue(prefix.contains("Content-Length: 4"))
-        XCTAssertTrue(packet.suffix(2) == Data("\r\n".utf8))
+        let headerBytes = packet.prefix(packet.count - jpeg.count - 2)
+        let partHeader = String(data: headerBytes, encoding: .utf8) ?? ""
+        XCTAssertTrue(partHeader.contains("--r8control_frame"))
+        XCTAssertTrue(partHeader.contains("Content-Length: 4"))
+        let bodyAndTail = packet.suffix(jpeg.count + 2)
+        XCTAssertEqual(bodyAndTail, jpeg + Data("\r\n".utf8))
     }
 
     func testStatusJSONResponse() throws {
